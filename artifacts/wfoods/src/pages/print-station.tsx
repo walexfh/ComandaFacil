@@ -2,6 +2,36 @@ import { useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
+// Minimal Web USB API types for TypeScript
+declare global {
+  interface USBDevice {
+    productName?: string;
+    manufacturerName?: string;
+    open(): Promise<void>;
+    close(): Promise<void>;
+    selectConfiguration(configurationValue: number): Promise<void>;
+    claimInterface(interfaceNumber: number): Promise<void>;
+    releaseInterface(interfaceNumber: number): Promise<void>;
+    transferOut(endpointNumber: number, data: BufferSource | Uint8Array): Promise<USBOutTransferResult>;
+    configuration: { interfaces: USBInterface[] } | null;
+    configurations: { interfaces: USBInterface[] }[];
+  }
+  interface USBInterface {
+    interfaceNumber: number;
+    alternate: { interfaceClass: number; endpoints: USBEndpoint[] };
+  }
+  interface USBEndpoint {
+    endpointNumber: number;
+    direction: "in" | "out";
+    type: "bulk" | "interrupt" | "isochronous";
+  }
+  interface USBOutTransferResult { bytesWritten: number; status: string; }
+  interface USB {
+    requestDevice(options: { filters: object[] }): Promise<USBDevice>;
+  }
+  interface Navigator { usb: USB; }
+}
+
 const SECTOR_LABELS: Record<string, { label: string; emoji: string; color: string }> = {
   cozinha: { label: "COZINHA", emoji: "🍳", color: "#f97316" },
   bar: { label: "BAR", emoji: "🍺", color: "#3b82f6" },
@@ -212,6 +242,124 @@ function FechamentoTicket({ job, restaurantName }: { job: Job & { kind: "fechame
   );
 }
 
+// ─── ESC/POS helpers ───────────────────────────────────────────────────────
+
+/** Strips diacritics so every char fits 1 byte (max compatibility) */
+function ascii(s: string) {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+}
+
+/** Pad string to fixed width, truncating if needed */
+function pad(s: string, len: number, right = false) {
+  if (s.length > len) s = s.slice(0, len);
+  return right ? s.padStart(len) : s.padEnd(len);
+}
+
+/** Build a two-column line like "Subtotal          R$  12,00" */
+function twoCol(left: string, right: string, width = 48) {
+  const l = ascii(left);
+  const r = ascii(right);
+  const space = width - l.length - r.length;
+  return l + " ".repeat(Math.max(1, space)) + r;
+}
+
+function buildEscPos(job: Job, sectorLabel: string, restaurantName: string): Uint8Array {
+  const enc = (s: string) => Array.from(ascii(s)).map(c => c.charCodeAt(0));
+  const LF = 0x0A;
+  const bytes: number[] = [];
+
+  const line = (s = "") => { bytes.push(...enc(s)); bytes.push(LF); };
+  const sep = () => line("-".repeat(48));
+  const center = () => bytes.push(0x1B, 0x61, 0x01);
+  const left = () => bytes.push(0x1B, 0x61, 0x00);
+  const boldOn = () => bytes.push(0x1B, 0x45, 0x01);
+  const boldOff = () => bytes.push(0x1B, 0x45, 0x00);
+  const big = () => bytes.push(0x1D, 0x21, 0x11);
+  const normal = () => bytes.push(0x1D, 0x21, 0x00);
+
+  // Init
+  bytes.push(0x1B, 0x40);
+
+  if (job.kind === "order") {
+    center(); big(); boldOn();
+    line(sectorLabel);
+    normal(); boldOff();
+    line(restaurantName);
+    sep();
+    big();
+    line(job.order.tableNumber ? `MESA ${job.order.tableNumber}` : "BALCAO");
+    normal();
+    line(`Pedido #${job.order.id}  ${format(new Date(job.order.createdAt), "HH:mm")}`);
+    if (job.order.waiterName) line(`Garcom: ${ascii(job.order.waiterName)}`);
+    sep(); left();
+    for (const item of job.order.items) {
+      boldOn(); line(`${item.quantity}x  ${ascii(item.productName)}`); boldOff();
+      if (item.notes) line(`   * ${ascii(item.notes)}`);
+      bytes.push(LF);
+    }
+    sep(); center();
+    line(format(new Date(job.order.createdAt), "dd/MM/yyyy HH:mm"));
+
+  } else if (job.kind === "receipt") {
+    const r = job.receipt;
+    center(); boldOn(); big();
+    line(restaurantName);
+    normal(); boldOff();
+    line("COMPROVANTE DE PAGAMENTO");
+    sep();
+    big(); line(r.tableNumber ? `MESA ${r.tableNumber}` : "BALCAO"); normal();
+    line(format(new Date(r.timestamp), "dd/MM/yyyy HH:mm"));
+    sep(); left();
+    for (const item of r.items) {
+      line(twoCol(`${item.quantity}x ${ascii(item.name)}`, formatCurrency(item.unitPrice * item.quantity)));
+    }
+    sep();
+    line(twoCol("SUBTOTAL", formatCurrency(r.subtotal)));
+    line(twoCol("TAXA SERVICO (10%)", formatCurrency(r.serviceFee)));
+    sep();
+    boldOn(); big();
+    center(); line(twoCol("TOTAL", formatCurrency(r.total)));
+    normal(); boldOff(); left();
+    sep(); center();
+    line(`PAGAMENTO: ${ascii(METHOD_LABELS[r.method] ?? r.method)}`);
+    bytes.push(LF);
+    line("Obrigado pela visita!");
+
+  } else if (job.kind === "fechamento") {
+    const f = job.fechamento;
+    center(); boldOn(); big();
+    line(restaurantName);
+    normal(); boldOff();
+    line("FECHAMENTO DE CAIXA");
+    sep(); left();
+    line(`Periodo: ${ascii(f.period)}`);
+    line(format(new Date(f.generatedAt), "dd/MM/yyyy HH:mm"));
+    sep();
+    for (const [method, val] of Object.entries(f.totals)) {
+      line(twoCol(ascii(METHOD_LABELS[method] ?? method), formatCurrency(val)));
+    }
+    sep();
+    boldOn(); line(twoCol("TOTAL GERAL", formatCurrency(f.grand))); boldOff();
+    line(`${f.count} transacao(oes)`);
+    sep(); center();
+    line("Operador: Admin");
+  }
+
+  // Feed + full cut
+  bytes.push(0x1B, 0x64, 0x05); // Feed 5 lines
+  bytes.push(0x1D, 0x56, 0x00); // Full cut
+
+  return new Uint8Array(bytes);
+}
+
+// ─── Component ─────────────────────────────────────────────────────────────
+
+interface UsbPrinter {
+  device: USBDevice;
+  interfaceNumber: number;
+  endpointNumber: number;
+}
+
 export default function PrintStation() {
   const params = new URLSearchParams(window.location.search);
   const sector = params.get("sector") ?? "";
@@ -226,22 +374,118 @@ export default function PrintStation() {
   const printQueueRef = useRef<string[]>([]);
   const printingRef = useRef(false);
 
+  // USB printer state
+  const [usbPrinter, setUsbPrinter] = useState<UsbPrinter | null>(null);
+  const [usbConnecting, setUsbConnecting] = useState(false);
+  const usbPrinterRef = useRef<UsbPrinter | null>(null);
+  const jobsRef = useRef<Job[]>([]);
+  const sectorLabelRef = useRef(sectorInfo?.label ?? sector.toUpperCase());
+  const restaurantNameRef = useRef("");
+
+  useEffect(() => { jobsRef.current = jobs; }, [jobs]);
+  useEffect(() => { restaurantNameRef.current = restaurantName; }, [restaurantName]);
+
+  const hasWebUsb = typeof navigator !== "undefined" && "usb" in navigator;
+
+  const connectUsb = async () => {
+    if (!hasWebUsb) { alert("Seu navegador não suporta Web USB. Use Google Chrome ou Microsoft Edge."); return; }
+    setUsbConnecting(true);
+    try {
+      const device: USBDevice = await navigator.usb.requestDevice({ filters: [] });
+      await device.open();
+      if (device.configuration === null) await device.selectConfiguration(1);
+
+      // Find printer interface (class 7) or first available
+      const config = device.configurations[0];
+      let chosenIface = config.interfaces.find((i: USBInterface) => i.alternate.interfaceClass === 7);
+      if (!chosenIface) chosenIface = config.interfaces[0];
+
+      await device.claimInterface(chosenIface.interfaceNumber);
+
+      // Find bulk OUT endpoint
+      const endpoint = chosenIface.alternate.endpoints.find(
+        ep => ep.direction === "out" && ep.type === "bulk"
+      );
+      if (!endpoint) throw new Error("Nenhum endpoint de saída encontrado na impressora.");
+
+      const printer: UsbPrinter = {
+        device,
+        interfaceNumber: chosenIface.interfaceNumber,
+        endpointNumber: endpoint.endpointNumber,
+      };
+      usbPrinterRef.current = printer;
+      setUsbPrinter(printer);
+    } catch (err: any) {
+      if (err?.name !== "NotFoundError") {
+        alert(`Erro ao conectar impressora USB: ${err?.message ?? err}`);
+      }
+    } finally {
+      setUsbConnecting(false);
+    }
+  };
+
+  const disconnectUsb = async () => {
+    if (!usbPrinterRef.current) return;
+    try {
+      await usbPrinterRef.current.device.releaseInterface(usbPrinterRef.current.interfaceNumber);
+      await usbPrinterRef.current.device.close();
+    } catch { }
+    usbPrinterRef.current = null;
+    setUsbPrinter(null);
+  };
+
+  const printViaUsb = async (job: Job) => {
+    const printer = usbPrinterRef.current;
+    if (!printer) return false;
+    try {
+      const data = buildEscPos(job, sectorLabelRef.current, restaurantNameRef.current);
+      await printer.device.transferOut(printer.endpointNumber, data);
+      return true;
+    } catch (err) {
+      console.error("USB print error:", err);
+      usbPrinterRef.current = null;
+      setUsbPrinter(null);
+      return false;
+    }
+  };
+
   const autoPrint = (_jobId: string) => {
     printQueueRef.current.push(_jobId);
     if (!printingRef.current) processQueue();
   };
 
-  const processQueue = () => {
+  const processQueue = async () => {
     if (printQueueRef.current.length === 0) {
       printingRef.current = false;
       return;
     }
     printingRef.current = true;
+    const jobId = printQueueRef.current[0];
+
+    if (usbPrinterRef.current) {
+      const job = jobsRef.current.find(j => j.id === jobId);
+      if (job) {
+        const ok = await printViaUsb(job);
+        if (!ok) {
+          // USB failed, fall back to browser print
+          setTimeout(() => { window.print(); continueQueue(); }, 500);
+          return;
+        }
+        continueQueue();
+        return;
+      }
+    }
+
+    // Browser print fallback
     setTimeout(() => {
       window.print();
-      printQueueRef.current.shift();
-      setTimeout(processQueue, 1500);
+      continueQueue();
     }, 500);
+  };
+
+  const continueQueue = () => {
+    printQueueRef.current.shift();
+    setTimeout(processQueue, usbPrinterRef.current ? 800 : 1500);
   };
 
   const handleOrderNew = (order: IncomingOrder) => {
@@ -341,12 +585,16 @@ export default function PrintStation() {
         * { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: #111; color: #eee; font-family: 'Courier New', monospace; }
         .screen-layout { display: flex; flex-direction: column; min-height: 100vh; }
-        .header { background: #1a1a1a; border-bottom: 2px solid ${accentColor}40; padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+        .header { background: #1a1a1a; border-bottom: 2px solid ${accentColor}40; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
         .header-left { display: flex; align-items: center; gap: 12px; }
         .header-sector { font-size: 1.5rem; font-weight: bold; color: ${accentColor}; }
         .header-restaurant { font-size: 0.85rem; color: #888; }
+        .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
         .header-status { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; }
         .status-dot { width: 8px; height: 8px; border-radius: 50%; background: ${statusColor}; }
+        .usb-badge { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; padding: 3px 8px; border-radius: 999px; background: ${usbPrinter ? "#16a34a22" : "#ffffff11"}; border: 1px solid ${usbPrinter ? "#22c55e55" : "#444"}; color: ${usbPrinter ? "#22c55e" : "#888"}; cursor: pointer; transition: all .2s; }
+        .usb-badge:hover { background: ${usbPrinter ? "#dc262622" : "#ffffff22"}; border-color: ${usbPrinter ? "#ef444455" : "#666"}; color: ${usbPrinter ? "#ef4444" : "#ccc"}; }
+        .usb-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
         .jobs-list { flex: 1; padding: 16px; overflow-y: auto; }
         .jobs-empty { display: flex; align-items: center; justify-content: center; min-height: 300px; color: #444; font-size: 0.9rem; text-align: center; }
         .job-card { background: #1a1a1a; border: 1px solid #333; border-left: 4px solid ${accentColor}; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
@@ -402,9 +650,26 @@ export default function PrintStation() {
               <div className="header-restaurant">{restaurantName || slug}</div>
             </div>
           </div>
-          <div className="header-status">
-            <div className="status-dot" />
-            <span style={{ color: statusColor }}>{statusLabel}</span>
+          <div className="header-right">
+            {hasWebUsb && (
+              <button
+                className="usb-badge"
+                onClick={usbPrinter ? disconnectUsb : connectUsb}
+                disabled={usbConnecting}
+                title={usbPrinter ? `Clique para desconectar: ${usbPrinter.device.productName ?? "USB"}` : "Conectar impressora USB direta (sem diálogo)"}
+              >
+                <div className="usb-dot" />
+                {usbConnecting
+                  ? "Conectando USB..."
+                  : usbPrinter
+                  ? `USB: ${usbPrinter.device.productName ?? "Conectada"}`
+                  : "Conectar USB"}
+              </button>
+            )}
+            <div className="header-status">
+              <div className="status-dot" />
+              <span style={{ color: statusColor }}>{statusLabel}</span>
+            </div>
           </div>
         </div>
 

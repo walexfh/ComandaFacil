@@ -142,8 +142,12 @@ export default function AdminImpressoras() {
         </CardHeader>
         <CardContent className="p-5 pt-0 grid md:grid-cols-2 gap-4 text-sm text-muted-foreground">
           <div>
-            <p className="font-medium text-foreground mb-1">🖨️ Impressora térmica</p>
-            <p>Configure o navegador para imprimir automaticamente sem diálogo: nas configurações da impressora, defina como padrão e habilite impressão silenciosa.</p>
+            <p className="font-medium text-foreground mb-1">🔌 Impressora USB direta (recomendado)</p>
+            <p>Na estação de impressão, clique em <strong className="text-foreground">Conectar USB</strong> e selecione a impressora. Os pedidos são enviados diretamente via protocolo ESC/POS, sem nenhum diálogo. Funciona no Chrome e Edge.</p>
+          </div>
+          <div>
+            <p className="font-medium text-foreground mb-1">🖨️ Impressão via navegador (alternativa)</p>
+            <p>Se não usar USB direta, a estação imprime via diálogo do navegador. Configure a impressora como padrão no Windows e habilite impressão silenciosa nas configurações do navegador.</p>
           </div>
           <div>
             <p className="font-medium text-foreground mb-1">💻 Dispositivo dedicado</p>
@@ -151,11 +155,15 @@ export default function AdminImpressoras() {
           </div>
           <div>
             <p className="font-medium text-foreground mb-1">🔔 Notificação sonora</p>
-            <p>A estação de impressão emite um som quando chega um pedido novo. Certifique-se de que o volume está ativo no dispositivo.</p>
+            <p>A estação emite um som ao receber pedido. Com USB direta, a impressão acontece automaticamente — sem nenhuma interação necessária.</p>
           </div>
           <div>
             <p className="font-medium text-foreground mb-1">📦 Sem setor configurado</p>
             <p>Produtos sem setor de impressão não são enviados a nenhuma impressora. Configure o setor de cada produto no Cardápio.</p>
+          </div>
+          <div>
+            <p className="font-medium text-foreground mb-1">⚡ Compatibilidade USB</p>
+            <p>A impressão USB direta é compatível com a maioria das impressoras térmicas ESC/POS: Epson, Bematech, Daruma, Elgin e similares. Use Google Chrome ou Microsoft Edge.</p>
           </div>
         </CardContent>
       </Card>
