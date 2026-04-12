@@ -11,7 +11,10 @@ import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Plus, Receipt, Pencil, X, Lock, ChevronDown, History, RotateCcw, ShoppingBag } from "lucide-react";
+import {
+  Plus, Receipt, Pencil, X, Lock, ChevronDown, History, RotateCcw,
+  ShoppingBag, Delete, LayoutGrid, Keyboard
+} from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 const PICKUP_THRESHOLD = 80;
@@ -26,6 +29,9 @@ export default function GarcomMesas() {
   const { data: tables, isLoading: isLoadingTables } = useListTables();
   const { data: allOrders } = useListOrders({});
   const { data: finalizedOrders } = useListOrders({ status: "finalizado" });
+
+  const [view, setView] = useState<"numpad" | "grid">("numpad");
+  const [tableInput, setTableInput] = useState("");
 
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
   const [showCancel, setShowCancel] = useState(false);
@@ -87,9 +93,7 @@ export default function GarcomMesas() {
         if (currentCluster.length > 0 && t - clusterAnchor > SESSION_GAP_MS) {
           const latestInCluster = currentCluster[currentCluster.length - 1];
           sessions.push({
-            tableId,
-            tableNumber,
-            orders: currentCluster,
+            tableId, tableNumber, orders: currentCluster,
             closedAt: latestInCluster.updatedAt ?? latestInCluster.createdAt,
             total: currentCluster.reduce((sum, o) => sum + parseFloat(String(o.total ?? 0)), 0),
             orderIds: currentCluster.map(o => o.id),
@@ -103,9 +107,7 @@ export default function GarcomMesas() {
       if (currentCluster.length > 0) {
         const latestInCluster = currentCluster[currentCluster.length - 1];
         sessions.push({
-          tableId,
-          tableNumber,
-          orders: currentCluster,
+          tableId, tableNumber, orders: currentCluster,
           closedAt: latestInCluster.updatedAt ?? latestInCluster.createdAt,
           total: currentCluster.reduce((sum, o) => sum + parseFloat(String(o.total ?? 0)), 0),
           orderIds: currentCluster.map(o => o.id),
@@ -125,6 +127,31 @@ export default function GarcomMesas() {
     setCancelPassword("");
   };
 
+  const handleNumpadPress = (key: string) => {
+    if (key === "backspace") {
+      setTableInput(v => v.slice(0, -1));
+    } else if (key === "ok") {
+      if (!tableInput) return;
+      const num = parseInt(tableInput);
+      const found = tables?.find(t => t.number === num);
+      if (found) {
+        setSelectedTable(found);
+        setTableInput("");
+      } else {
+        toast.error(`Mesa ${num} não encontrada`);
+      }
+    } else {
+      if (tableInput.length >= 3) return;
+      if (tableInput === "" && key === "0") return;
+      setTableInput(v => v + key);
+    }
+  };
+
+  const inputTableNum = tableInput ? parseInt(tableInput) : null;
+  const inputTable = inputTableNum !== null ? tables?.find(t => t.number === inputTableNum) : null;
+  const inputOccupied = inputTable ? activeOrders(inputTable.id).length > 0 : false;
+  const inputIsPickup = inputTableNum !== null && inputTableNum > PICKUP_THRESHOLD;
+
   const handleCancelOrder = async () => {
     if (!cancelOrderId || !cancelPassword || !user) return;
     setCancelLoading(true);
@@ -135,24 +162,14 @@ export default function GarcomMesas() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: user.name, password: cancelPassword, tenantSlug: user.tenantSlug }),
       });
-
-      if (!verifyRes.ok) {
-        toast.error("Senha incorreta");
-        setCancelLoading(false);
-        return;
-      }
+      if (!verifyRes.ok) { toast.error("Senha incorreta"); setCancelLoading(false); return; }
 
       const token = localStorage.getItem("wfoods_token");
       const cancelRes = await fetch(`${base}api/orders/${cancelOrderId}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-
-      if (!cancelRes.ok) {
-        toast.error("Erro ao cancelar pedido");
-        setCancelLoading(false);
-        return;
-      }
+      if (!cancelRes.ok) { toast.error("Erro ao cancelar pedido"); setCancelLoading(false); return; }
 
       toast.success("Pedido cancelado com sucesso");
       queryClient.invalidateQueries();
@@ -169,18 +186,12 @@ export default function GarcomMesas() {
     setReactivateLoading(true);
     try {
       const base = import.meta.env.BASE_URL ?? "/";
-
       const verifyRes = await fetch(`${base}api/auth/waiter/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: user.name, password: reactivatePassword, tenantSlug: user.tenantSlug }),
       });
-
-      if (!verifyRes.ok) {
-        toast.error("Senha incorreta");
-        setReactivateLoading(false);
-        return;
-      }
+      if (!verifyRes.ok) { toast.error("Senha incorreta"); setReactivateLoading(false); return; }
 
       const token = localStorage.getItem("wfoods_token");
       const reopenRes = await fetch(`${base}api/tables/${reactivateTable.tableId}/reopen`, {
@@ -188,10 +199,9 @@ export default function GarcomMesas() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ orderIds: reactivateTable.orderIds }),
       });
-
       if (!reopenRes.ok) throw new Error();
 
-      toast.success(`Mesa ${reactivateTable.tableNumber} reativada! Os pedidos voltaram para 'Pronto'.`);
+      toast.success(`Mesa ${reactivateTable.tableNumber} reativada!`);
       queryClient.invalidateQueries();
       setReactivateTable(null);
       setReactivatePassword("");
@@ -209,65 +219,188 @@ export default function GarcomMesas() {
     return <GarcomLayout><div className="p-4 text-center text-muted-foreground">Carregando mesas...</div></GarcomLayout>;
   }
 
+  const numpadKeys = ["1","2","3","4","5","6","7","8","9","backspace","0","ok"];
+
   return (
     <GarcomLayout>
-      <div className="p-3 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))" }}>
-        {tables?.map((table) => {
-          const occupied = activeOrders(table.id).length > 0;
-          const isPickup = table.number > PICKUP_THRESHOLD;
-          return (
-            <button
-              key={table.id}
-              onClick={() => setSelectedTable(table)}
-              className={`
-                aspect-square flex flex-col items-center justify-center rounded-2xl text-center
-                font-bold transition-all active:scale-95
-                ${occupied
-                  ? isPickup
-                    ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30"
-                    : "bg-primary text-primary-foreground shadow-lg shadow-primary/30"
-                  : isPickup
-                    ? "bg-card border-2 border-blue-400/50 text-blue-400 hover:border-blue-400"
-                    : "bg-card border-2 border-border text-foreground hover:border-primary/50"}
-              `}
-            >
-              {isPickup ? (
-                <ShoppingBag className="w-6 h-6 mb-0.5 opacity-80" />
-              ) : (
-                <span className="text-4xl font-black leading-none">{table.number}</span>
+      {view === "numpad" ? (
+        /* ── Numpad View ── */
+        <div className="flex flex-col h-full select-none">
+          {/* Display */}
+          <div className="flex-shrink-0 flex flex-col items-center justify-center px-6 pt-6 pb-4 gap-1">
+            <span className="text-xs font-bold tracking-widest text-muted-foreground uppercase">
+              {user?.name}
+            </span>
+            <div className="relative w-full max-w-xs mt-2">
+              <div className="border-b-2 border-primary/60 pb-2 flex items-baseline gap-3 justify-center">
+                <span className="text-muted-foreground text-lg font-medium">mesa</span>
+                <span
+                  className={`text-5xl font-black tracking-tight min-w-[3ch] text-center transition-colors ${
+                    tableInput
+                      ? inputOccupied
+                        ? "text-amber-400"
+                        : inputIsPickup
+                          ? "text-blue-400"
+                          : "text-primary"
+                      : "text-muted-foreground/30"
+                  }`}
+                >
+                  {tableInput || "—"}
+                </span>
+              </div>
+              {tableInput && (
+                <div className="flex justify-center mt-1.5 h-5">
+                  {inputTable ? (
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                      inputOccupied
+                        ? "bg-amber-500/20 text-amber-400"
+                        : inputIsPickup
+                          ? "bg-blue-500/20 text-blue-400"
+                          : "bg-primary/20 text-primary"
+                    }`}>
+                      {inputIsPickup ? "RETIRADA" : inputOccupied ? "OCUPADA" : "LIVRE"}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted-foreground/50">mesa não encontrada</span>
+                  )}
+                </div>
               )}
-              {isPickup ? (
-                <span className="text-[11px] font-black leading-tight">#{table.number}</span>
-              ) : table.label ? (
-                <span className="text-[10px] mt-1 opacity-70 px-1 truncate max-w-full">{table.label}</span>
-              ) : null}
-              {occupied && (
-                <span className="text-[10px] mt-0.5 font-bold opacity-80">{isPickup ? "RETIRADA" : "OCUPADA"}</span>
+            </div>
+          </div>
+
+          {/* Numpad */}
+          <div className="flex-1 flex flex-col items-center justify-center px-8 pb-2">
+            <div className="grid grid-cols-3 gap-3 w-full max-w-xs">
+              {numpadKeys.map((key) => {
+                const isBackspace = key === "backspace";
+                const isOk = key === "ok";
+
+                return (
+                  <button
+                    key={key}
+                    onClick={() => handleNumpadPress(key)}
+                    disabled={isOk && !tableInput}
+                    className={`
+                      aspect-square rounded-full flex items-center justify-center
+                      font-bold text-2xl transition-all active:scale-90
+                      disabled:opacity-30 disabled:cursor-not-allowed
+                      ${isOk
+                        ? "bg-green-600 text-white shadow-lg shadow-green-900/40 hover:bg-green-500"
+                        : isBackspace
+                          ? "bg-muted text-muted-foreground hover:bg-muted/70"
+                          : "bg-primary text-primary-foreground shadow-md shadow-primary/30 hover:opacity-90"
+                      }
+                    `}
+                  >
+                    {isBackspace ? (
+                      <Delete className="w-6 h-6" />
+                    ) : isOk ? (
+                      <span className="text-lg font-black">OK</span>
+                    ) : (
+                      key
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Bottom actions */}
+          <div className="flex-shrink-0 flex flex-col items-center gap-3 pb-6 px-8">
+            <button
+              onClick={() => setView("grid")}
+              className="w-12 h-12 rounded-full bg-muted/50 border border-border flex items-center justify-center hover:bg-muted transition-colors"
+            >
+              <LayoutGrid className="w-5 h-5 text-muted-foreground" />
+            </button>
+            <button
+              onClick={() => setShowHistory(true)}
+              className="text-primary text-sm font-medium hover:underline"
+            >
+              Histórico de mesas
+              {historySessions.length > 0 && (
+                <span className="ml-1.5 text-xs bg-primary/20 text-primary px-1.5 py-0.5 rounded-full">
+                  {historySessions.length}
+                </span>
               )}
             </button>
-          );
-        })}
-
-        {(!tables || tables.length === 0) && (
-          <div className="col-span-full text-center py-12 text-muted-foreground">
-            Nenhuma mesa disponível.
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        /* ── Grid View ── */
+        <div className="flex flex-col h-full">
+          {/* Top bar to switch back */}
+          <div className="flex-shrink-0 flex items-center justify-between px-3 py-2 border-b border-border">
+            <span className="text-sm text-muted-foreground font-medium">Todas as Mesas</span>
+            <button
+              onClick={() => setView("numpad")}
+              className="flex items-center gap-1.5 text-primary text-sm font-medium hover:underline"
+            >
+              <Keyboard className="w-4 h-4" />
+              Teclado
+            </button>
+          </div>
 
-      {/* Histórico button */}
-      <div className="px-3 pb-4">
-        <button
-          onClick={() => setShowHistory(true)}
-          className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors text-sm font-medium"
-        >
-          <History className="w-4 h-4" />
-          Histórico de Mesas
-          {historySessions.length > 0 && (
-            <Badge variant="secondary" className="ml-1 text-xs">{historySessions.length}</Badge>
-          )}
-        </button>
-      </div>
+          <div className="flex-1 overflow-y-auto">
+            <div className="p-3 grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))" }}>
+              {tables?.map((table) => {
+                const occupied = activeOrders(table.id).length > 0;
+                const isPickup = table.number > PICKUP_THRESHOLD;
+                return (
+                  <button
+                    key={table.id}
+                    onClick={() => setSelectedTable(table)}
+                    className={`
+                      aspect-square flex flex-col items-center justify-center rounded-2xl text-center
+                      font-bold transition-all active:scale-95
+                      ${occupied
+                        ? isPickup
+                          ? "bg-blue-600 text-white shadow-lg shadow-blue-500/30"
+                          : "bg-primary text-primary-foreground shadow-lg shadow-primary/30"
+                        : isPickup
+                          ? "bg-card border-2 border-blue-400/50 text-blue-400 hover:border-blue-400"
+                          : "bg-card border-2 border-border text-foreground hover:border-primary/50"}
+                    `}
+                  >
+                    {isPickup ? (
+                      <ShoppingBag className="w-6 h-6 mb-0.5 opacity-80" />
+                    ) : (
+                      <span className="text-4xl font-black leading-none">{table.number}</span>
+                    )}
+                    {isPickup ? (
+                      <span className="text-[11px] font-black leading-tight">#{table.number}</span>
+                    ) : table.label ? (
+                      <span className="text-[10px] mt-1 opacity-70 px-1 truncate max-w-full">{table.label}</span>
+                    ) : null}
+                    {occupied && (
+                      <span className="text-[10px] mt-0.5 font-bold opacity-80">{isPickup ? "RETIRADA" : "OCUPADA"}</span>
+                    )}
+                  </button>
+                );
+              })}
+
+              {(!tables || tables.length === 0) && (
+                <div className="col-span-full text-center py-12 text-muted-foreground">
+                  Nenhuma mesa disponível.
+                </div>
+              )}
+            </div>
+
+            <div className="px-3 pb-4">
+              <button
+                onClick={() => setShowHistory(true)}
+                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors text-sm font-medium"
+              >
+                <History className="w-4 h-4" />
+                Histórico de Mesas
+                {historySessions.length > 0 && (
+                  <Badge variant="secondary" className="ml-1 text-xs">{historySessions.length}</Badge>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Table options modal */}
       <Dialog open={!!selectedTable} onOpenChange={(open) => !open && closeModal()}>
@@ -384,7 +517,6 @@ export default function GarcomMesas() {
                       ))}
                     </select>
                   )}
-
                   <div className="relative">
                     <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                     <Input
@@ -396,7 +528,6 @@ export default function GarcomMesas() {
                       onKeyDown={e => e.key === "Enter" && handleCancelOrder()}
                     />
                   </div>
-
                   <Button
                     variant="destructive"
                     className="w-full"
@@ -448,14 +579,7 @@ export default function GarcomMesas() {
                       size="sm"
                       variant="outline"
                       className="gap-1.5 text-amber-500 border-amber-500/30 hover:bg-amber-500/10 flex-shrink-0 h-8"
-                      onClick={() => {
-                        setReactivateTable({
-                          tableId: session.tableId,
-                          tableNumber: session.tableNumber,
-                          orderIds: session.orderIds,
-                        });
-                        setReactivatePassword("");
-                      }}
+                      onClick={() => { setReactivateTable({ tableId: session.tableId, tableNumber: session.tableNumber, orderIds: session.orderIds }); setReactivatePassword(""); }}
                     >
                       <RotateCcw className="w-3 h-3" />
                       Reativar
