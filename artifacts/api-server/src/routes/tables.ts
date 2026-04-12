@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, and, gte } from "drizzle-orm";
-import { db, tablesTable, ordersTable } from "@workspace/db";
+import { eq, and, gte, inArray } from "drizzle-orm";
+import { db, tablesTable, ordersTable, paymentsTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { broadcast } from "../lib/ws";
 import {
@@ -137,6 +137,12 @@ router.post("/tables/:tableId/reopen", requireAuth, async (req: AuthenticatedReq
     return;
   }
 
+  const reopenedIds = orders.map(o => o.id);
+
+  // Remove payment records so re-closing doesn't cause double counting in revenue
+  await db.delete(paymentsTable).where(inArray(paymentsTable.orderId, reopenedIds));
+
+  // Revert orders to "pronto" status
   await Promise.all(
     orders.map(o =>
       db.update(ordersTable).set({ status: "pronto" }).where(eq(ordersTable.id, o.id))

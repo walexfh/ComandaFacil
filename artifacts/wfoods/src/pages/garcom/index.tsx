@@ -40,7 +40,7 @@ export default function GarcomMesas() {
   const [cancelLoading, setCancelLoading] = useState(false);
 
   const [showHistory, setShowHistory] = useState(false);
-  const [reactivateTable, setReactivateTable] = useState<{ tableId: number; tableNumber: number | string; orderIds: number[] } | null>(null);
+  const [reactivateTable, setReactivateTable] = useState<{ sessionKey: string; tableId: number; tableNumber: number | string; orderIds: number[] } | null>(null);
   const [reactivatePassword, setReactivatePassword] = useState("");
   const [reactivateLoading, setReactivateLoading] = useState(false);
 
@@ -59,8 +59,7 @@ export default function GarcomMesas() {
   const historySessions = useMemo(() => {
     if (!finalizedOrders || finalizedOrders.length === 0) return [];
 
-    const SESSION_GAP_MS = 2 * 60 * 60 * 1000;
-
+    // Group orders by table
     const byTable: Record<number, Order[]> = {};
     for (const order of finalizedOrders) {
       if (!order.tableId) continue;
@@ -69,6 +68,7 @@ export default function GarcomMesas() {
     }
 
     const sessions: {
+      sessionKey: string;
       tableId: number;
       tableNumber: number | string;
       orders: Order[];
@@ -77,38 +77,54 @@ export default function GarcomMesas() {
       orderIds: number[];
     }[] = [];
 
+    // Max gap between two consecutive orders to belong to the SAME closing event
+    // When "fechar conta" is called, all orders are marked finalizado within seconds.
+    // A 15-minute gap reliably separates two distinct closing events.
+    const SAME_SESSION_GAP_MS = 15 * 60 * 1000;
+
     for (const [tableIdStr, orders] of Object.entries(byTable)) {
       const tableId = parseInt(tableIdStr);
       const tableNumber = tableMap[tableId] ?? tableId;
 
+      // Sort by finalization time (updatedAt)
       const sorted = [...orders].sort((a, b) =>
         new Date(a.updatedAt ?? a.createdAt).getTime() - new Date(b.updatedAt ?? b.createdAt).getTime()
       );
 
-      let currentCluster: Order[] = [];
-      let clusterAnchor = new Date(sorted[0].updatedAt ?? sorted[0].createdAt).getTime();
+      let currentCluster: Order[] = [sorted[0]];
 
-      for (const order of sorted) {
-        const t = new Date(order.updatedAt ?? order.createdAt).getTime();
-        if (currentCluster.length > 0 && t - clusterAnchor > SESSION_GAP_MS) {
+      for (let i = 1; i < sorted.length; i++) {
+        const prevTime = new Date(sorted[i - 1].updatedAt ?? sorted[i - 1].createdAt).getTime();
+        const currTime = new Date(sorted[i].updatedAt ?? sorted[i].createdAt).getTime();
+
+        if (currTime - prevTime > SAME_SESSION_GAP_MS) {
+          // Save the current cluster as a distinct session (comanda fechada)
           const latestInCluster = currentCluster[currentCluster.length - 1];
+          const closedAt = latestInCluster.updatedAt ?? latestInCluster.createdAt;
           sessions.push({
-            tableId, tableNumber, orders: currentCluster,
-            closedAt: latestInCluster.updatedAt ?? latestInCluster.createdAt,
+            sessionKey: `${tableId}-${closedAt}`,
+            tableId,
+            tableNumber,
+            orders: currentCluster,
+            closedAt,
             total: currentCluster.reduce((sum, o) => sum + parseFloat(String(o.total ?? 0)), 0),
             orderIds: currentCluster.map(o => o.id),
           });
           currentCluster = [];
-          clusterAnchor = t;
         }
-        currentCluster.push(order);
+        currentCluster.push(sorted[i]);
       }
 
+      // Push the last cluster
       if (currentCluster.length > 0) {
         const latestInCluster = currentCluster[currentCluster.length - 1];
+        const closedAt = latestInCluster.updatedAt ?? latestInCluster.createdAt;
         sessions.push({
-          tableId, tableNumber, orders: currentCluster,
-          closedAt: latestInCluster.updatedAt ?? latestInCluster.createdAt,
+          sessionKey: `${tableId}-${closedAt}`,
+          tableId,
+          tableNumber,
+          orders: currentCluster,
+          closedAt,
           total: currentCluster.reduce((sum, o) => sum + parseFloat(String(o.total ?? 0)), 0),
           orderIds: currentCluster.map(o => o.id),
         });
@@ -117,7 +133,7 @@ export default function GarcomMesas() {
 
     return sessions
       .sort((a, b) => new Date(b.closedAt).getTime() - new Date(a.closedAt).getTime())
-      .slice(0, 30);
+      .slice(0, 50);
   }, [finalizedOrders, tableMap]);
 
   const closeModal = () => {
@@ -563,59 +579,103 @@ export default function GarcomMesas() {
                 <p className="text-sm">Nenhum histórico encontrado.</p>
               </div>
             ) : (
-              historySessions.map(session => (
-                <div key={session.tableId} className="border border-border rounded-xl p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold">Mesa {session.tableNumber}</span>
-                        <Badge variant="secondary" className="text-xs bg-gray-500/10 text-gray-400">Fechada</Badge>
-                      </div>
-                      <div className="text-xs text-muted-foreground mt-0.5">
-                        {format(new Date(session.closedAt), "dd/MM HH:mm", { locale: ptBR })} • {session.orders.length} pedido{session.orders.length !== 1 ? "s" : ""} • {formatCurrency(session.total)}
-                      </div>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5 text-amber-500 border-amber-500/30 hover:bg-amber-500/10 flex-shrink-0 h-8"
-                      onClick={() => { setReactivateTable({ tableId: session.tableId, tableNumber: session.tableNumber, orderIds: session.orderIds }); setReactivatePassword(""); }}
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Reativar
-                    </Button>
-                  </div>
+              historySessions.map(session => {
+                const isExpanding = reactivateTable?.sessionKey === session.sessionKey;
+                // Build item summary across all orders in this session
+                const itemMap = new Map<string, { name: string; qty: number }>();
+                for (const o of session.orders) {
+                  for (const item of (o.items ?? [])) {
+                    const key = String(item.productId);
+                    if (itemMap.has(key)) {
+                      itemMap.get(key)!.qty += item.quantity;
+                    } else {
+                      itemMap.set(key, { name: item.productName ?? `#${item.productId}`, qty: item.quantity });
+                    }
+                  }
+                }
+                const itemList = Array.from(itemMap.values());
 
-                  {reactivateTable?.tableId === session.tableId && (
-                    <div className="mt-3 pt-3 border-t border-border space-y-2">
-                      <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Lock className="w-3 h-3" />
-                        Digite sua senha para confirmar a reativação
-                      </p>
-                      <div className="flex gap-2">
-                        <Input
-                          type="password"
-                          placeholder="Sua senha"
-                          value={reactivatePassword}
-                          onChange={e => setReactivatePassword(e.target.value)}
-                          onKeyDown={e => e.key === "Enter" && handleReactivate()}
-                          className="flex-1 h-9 text-sm"
-                          autoFocus
-                        />
-                        <Button
-                          size="sm"
-                          className="gap-1.5 h-9"
-                          disabled={!reactivatePassword || reactivateLoading}
-                          onClick={handleReactivate}
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          {reactivateLoading ? "..." : "Confirmar"}
-                        </Button>
+                return (
+                  <div key={session.sessionKey} className="border border-border rounded-xl p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-bold">Mesa {session.tableNumber}</span>
+                          <Badge variant="secondary" className="text-xs bg-gray-500/10 text-gray-400">Fechada</Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {format(new Date(session.closedAt), "dd/MM 'às' HH:mm", { locale: ptBR })}
+                          </span>
+                        </div>
+                        <div className="text-xs text-muted-foreground mt-1">
+                          {itemList.slice(0, 3).map(i => `${i.qty}x ${i.name}`).join(" · ")}
+                          {itemList.length > 3 && ` · +${itemList.length - 3} itens`}
+                        </div>
+                        <div className="text-sm font-semibold text-primary mt-1">
+                          {formatCurrency(session.total)}
+                          <span className="text-xs font-normal text-muted-foreground ml-1">
+                            · {session.orders.length} pedido{session.orders.length !== 1 ? "s" : ""}
+                          </span>
+                        </div>
                       </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className={`gap-1.5 flex-shrink-0 h-8 transition-colors ${
+                          isExpanding
+                            ? "text-primary border-primary/50 bg-primary/5"
+                            : "text-amber-500 border-amber-500/30 hover:bg-amber-500/10"
+                        }`}
+                        onClick={() => {
+                          if (isExpanding) {
+                            setReactivateTable(null);
+                            setReactivatePassword("");
+                          } else {
+                            setReactivateTable({
+                              sessionKey: session.sessionKey,
+                              tableId: session.tableId,
+                              tableNumber: session.tableNumber,
+                              orderIds: session.orderIds,
+                            });
+                            setReactivatePassword("");
+                          }
+                        }}
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        {isExpanding ? "Cancelar" : "Reativar"}
+                      </Button>
                     </div>
-                  )}
-                </div>
-              ))
+
+                    {isExpanding && (
+                      <div className="mt-3 pt-3 border-t border-border space-y-2">
+                        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                          <Lock className="w-3 h-3" />
+                          Confirme sua senha para reativar esta comanda
+                        </p>
+                        <div className="flex gap-2">
+                          <Input
+                            type="password"
+                            placeholder="Sua senha"
+                            value={reactivatePassword}
+                            onChange={e => setReactivatePassword(e.target.value)}
+                            onKeyDown={e => e.key === "Enter" && handleReactivate()}
+                            className="flex-1 h-9 text-sm"
+                            autoFocus
+                          />
+                          <Button
+                            size="sm"
+                            className="gap-1.5 h-9"
+                            disabled={!reactivatePassword || reactivateLoading}
+                            onClick={handleReactivate}
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            {reactivateLoading ? "..." : "Confirmar"}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </DialogContent>
