@@ -2,8 +2,14 @@ import { useEffect, useState } from "react";
 import { MasterLayout } from "@/components/master-layout";
 import { useMasterAuth } from "@/lib/master-auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Building2, CheckCircle, Clock, AlertTriangle, XCircle, TrendingUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Building2, CheckCircle, Clock, AlertTriangle, XCircle, TrendingUp, KeyRound, Bell, X } from "lucide-react";
 import { Link } from "wouter";
+import { Badge } from "@/components/ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 
 interface DashboardStats {
   total: number;
@@ -26,21 +32,71 @@ interface TenantSummary {
   createdAt: string;
 }
 
+interface PasswordRequest {
+  id: number;
+  tenantId: number;
+  tenantName: string;
+  tenantSlug: string;
+  email: string;
+  createdAt: string;
+}
+
 export default function MasterDashboard() {
   const { apiFetch } = useMasterAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [tenants, setTenants] = useState<TenantSummary[]>([]);
+  const [passwordRequests, setPasswordRequests] = useState<PasswordRequest[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const [showResetDialog, setShowResetDialog] = useState(false);
+  const [selectedRequest, setSelectedRequest] = useState<PasswordRequest | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [resetLoading, setResetLoading] = useState(false);
+
+  const loadAll = () => {
+    setLoading(true);
     Promise.all([
       apiFetch<DashboardStats>("/api/master/dashboard"),
       apiFetch<TenantSummary[]>("/api/master/tenants"),
-    ]).then(([s, t]) => {
+      apiFetch<PasswordRequest[]>("/api/master/password-requests"),
+    ]).then(([s, t, pr]) => {
       setStats(s);
       setTenants(t);
+      setPasswordRequests(pr);
     }).finally(() => setLoading(false));
-  }, []);
+  };
+
+  useEffect(() => { loadAll(); }, []);
+
+  const dismissRequest = async (id: number) => {
+    try {
+      await apiFetch(`/api/master/password-requests/${id}/resolve`, { method: "PATCH" });
+      setPasswordRequests(prev => prev.filter(r => r.id !== id));
+      toast.success("Solicitação dispensada.");
+    } catch {
+      toast.error("Erro ao dispensar solicitação.");
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!selectedRequest || newPassword.length < 6) return;
+    setResetLoading(true);
+    try {
+      await apiFetch(`/api/master/tenants/${selectedRequest.tenantId}/admin-password`, {
+        method: "PATCH",
+        body: JSON.stringify({ password: newPassword }),
+      });
+      toast.success("Senha redefinida com sucesso! A solicitação foi resolvida.");
+      setPasswordRequests(prev => prev.filter(r => r.id !== selectedRequest.id));
+      setShowResetDialog(false);
+      setSelectedRequest(null);
+      setNewPassword("");
+    } catch (e: any) {
+      toast.error(e.message ?? "Erro ao redefinir senha.");
+    } finally {
+      setResetLoading(false);
+    }
+  };
 
   const statusLabel: Record<string, { label: string; color: string }> = {
     active: { label: "Ativo", color: "text-green-500" },
@@ -128,6 +184,54 @@ export default function MasterDashboard() {
             </CardContent>
           </Card>
 
+          {/* Password reset requests */}
+          {passwordRequests.length > 0 && (
+            <div>
+              <h2 className="font-bold text-lg mb-3 flex items-center gap-2">
+                <Bell className="w-5 h-5 text-orange-500" />
+                Solicitações de Recuperação de Senha
+                <Badge className="bg-orange-500 text-white">{passwordRequests.length}</Badge>
+              </h2>
+              <div className="space-y-2">
+                {passwordRequests.map(r => (
+                  <div key={r.id} className="flex items-center justify-between bg-orange-50 border border-orange-200 rounded-lg px-4 py-3 gap-3">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-orange-900">{r.tenantName}</div>
+                      <div className="text-sm text-orange-700">
+                        {r.email} · <span className="font-mono text-xs">{r.tenantSlug}</span>
+                      </div>
+                      <div className="text-xs text-orange-500 mt-0.5">
+                        {new Date(r.createdAt).toLocaleString("pt-BR")}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        className="gap-1.5 bg-orange-600 hover:bg-orange-700 text-white h-8 text-xs"
+                        onClick={() => {
+                          setSelectedRequest(r);
+                          setNewPassword("");
+                          setShowResetDialog(true);
+                        }}
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                        Redefinir Senha
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        onClick={() => dismissRequest(r.id)}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Attention needed */}
           {urgentTenants.length > 0 && (
             <div>
@@ -178,7 +282,7 @@ export default function MasterDashboard() {
                     <div className="flex items-center justify-between bg-card border border-border rounded-lg px-4 py-3 hover:border-primary/50 transition-colors cursor-pointer">
                       <div>
                         <div className="font-semibold">{t.name}</div>
-                        <div className="text-sm text-muted-foreground">{t.slug} • desde {new Date(t.createdAt).toLocaleDateString("pt-BR")}</div>
+                        <div className="text-sm text-muted-foreground">{t.slug} · desde {new Date(t.createdAt).toLocaleDateString("pt-BR")}</div>
                       </div>
                       <div className="text-right">
                         <div className={`font-semibold text-sm ${s.color}`}>{s.label}</div>
@@ -192,6 +296,45 @@ export default function MasterDashboard() {
           </div>
         </div>
       )}
+
+      {/* Reset password from dashboard dialog */}
+      <Dialog open={showResetDialog} onOpenChange={open => { if (!open) { setShowResetDialog(false); setSelectedRequest(null); setNewPassword(""); } }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-orange-500" />
+              Redefinir Senha — {selectedRequest?.tenantName}
+            </DialogTitle>
+          </DialogHeader>
+          {selectedRequest && (
+            <div className="space-y-4">
+              <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 text-sm">
+                <p className="text-orange-800">Solicitação de <strong>{selectedRequest.email}</strong></p>
+                <p className="text-orange-600 text-xs mt-1">
+                  {new Date(selectedRequest.createdAt).toLocaleString("pt-BR")}
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label>Nova senha para o admin</Label>
+                <Input
+                  type="text"
+                  placeholder="Mínimo 6 caracteres"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  minLength={6}
+                />
+              </div>
+              <Button
+                className="w-full"
+                disabled={resetLoading || newPassword.length < 6}
+                onClick={handleResetPassword}
+              >
+                {resetLoading ? "Salvando..." : "Redefinir e Resolver Solicitação"}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </MasterLayout>
   );
 }

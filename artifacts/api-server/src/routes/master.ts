@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, sql, and, desc } from "drizzle-orm";
-import { db, tenantsTable, masterUsersTable, ordersTable, usersTable, allowedEmailsTable, registrationRequestsTable } from "@workspace/db";
+import { db, tenantsTable, masterUsersTable, ordersTable, usersTable, allowedEmailsTable, registrationRequestsTable, passwordResetRequestsTable } from "@workspace/db";
 import { requireMaster, type MasterRequest } from "../middlewares/master";
 import { hashPassword, verifyPassword, generateToken } from "../lib/auth";
 
@@ -179,6 +179,15 @@ router.get("/master/tenants/:id", requireMaster, async (req, res): Promise<void>
     monthlyRevenue[month] = (monthlyRevenue[month] ?? 0) + parseFloat(String(o.total ?? 0));
   }
 
+  const pendingResets = await db
+    .select()
+    .from(passwordResetRequestsTable)
+    .where(and(
+      eq(passwordResetRequestsTable.tenantId, t.id),
+      eq(passwordResetRequestsTable.status, "pending")
+    ))
+    .orderBy(desc(passwordResetRequestsTable.createdAt));
+
   res.json({
     id: t.id,
     name: t.name,
@@ -199,6 +208,7 @@ router.get("/master/tenants/:id", requireMaster, async (req, res): Promise<void>
     totalOrders: orders.length,
     totalRevenue,
     monthlyRevenue,
+    pendingResets,
   });
 });
 
@@ -227,6 +237,62 @@ router.patch("/master/tenants/:id/admin-password", requireMaster, async (req, re
       resetTokenExpiresAt: null,
     })
     .where(eq(usersTable.id, adminUser.id));
+
+  // Mark all pending reset requests as resolved
+  await db
+    .update(passwordResetRequestsTable)
+    .set({ status: "resolved", resolvedAt: new Date() })
+    .where(and(
+      eq(passwordResetRequestsTable.tenantId, id),
+      eq(passwordResetRequestsTable.status, "pending")
+    ));
+
+  res.json({ success: true });
+});
+
+// Update admin email from master panel
+router.patch("/master/tenants/:id/admin-email", requireMaster, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const { email } = req.body;
+
+  if (!email || !String(email).includes("@")) {
+    res.status(400).json({ error: "E-mail inválido." });
+    return;
+  }
+
+  const [adminUser] = await db.select().from(usersTable).where(eq(usersTable.tenantId, id));
+  if (!adminUser) {
+    res.status(404).json({ error: "Admin não encontrado para este restaurante." });
+    return;
+  }
+
+  await db
+    .update(usersTable)
+    .set({ email: String(email).toLowerCase().trim() })
+    .where(eq(usersTable.id, adminUser.id));
+
+  res.json({ success: true });
+});
+
+// ── Password Reset Requests ──────────────────────────────────────────────────
+
+router.get("/master/password-requests", requireMaster, async (_req, res): Promise<void> => {
+  const requests = await db
+    .select()
+    .from(passwordResetRequestsTable)
+    .where(eq(passwordResetRequestsTable.status, "pending"))
+    .orderBy(desc(passwordResetRequestsTable.createdAt));
+  res.json(requests);
+});
+
+router.patch("/master/password-requests/:id/resolve", requireMaster, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  await db
+    .update(passwordResetRequestsTable)
+    .set({ status: "resolved", resolvedAt: new Date() })
+    .where(eq(passwordResetRequestsTable.id, id));
 
   res.json({ success: true });
 });

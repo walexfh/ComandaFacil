@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { ArrowLeft, Mail } from "lucide-react";
+import { ArrowLeft, Clock } from "lucide-react";
 
 export default function AdminRecuperarSenha() {
   const search = useSearch();
@@ -54,7 +54,7 @@ export default function AdminRecuperarSenha() {
           <CardTitle className="text-2xl font-bold tracking-tight text-center text-slate-800">Recuperar Senha</CardTitle>
           <CardDescription className="text-center text-slate-500">
             {sent
-              ? "Verifique sua caixa de entrada"
+              ? "Solicitação enviada com sucesso"
               : "Informe seu e-mail e o identificador do restaurante"}
           </CardDescription>
         </CardHeader>
@@ -62,15 +62,18 @@ export default function AdminRecuperarSenha() {
           {sent ? (
             <div className="text-center space-y-4">
               <div className="flex justify-center">
-                <div className="w-14 h-14 rounded-full bg-green-100 flex items-center justify-center">
-                  <Mail className="w-7 h-7 text-green-600" />
+                <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center">
+                  <Clock className="w-7 h-7 text-amber-600" />
                 </div>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Se o e-mail <strong>{email}</strong> estiver cadastrado para o restaurante <strong>{slug}</strong>, você receberá um link para redefinir sua senha em instantes.
-              </p>
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-left space-y-2">
+                <p className="text-sm font-semibold text-amber-800">Solicitação registrada!</p>
+                <p className="text-sm text-amber-700">
+                  Sua solicitação de recuperação de senha foi enviada para o suporte. Nossa equipe irá redefinir sua senha e entrar em contato em breve.
+                </p>
+              </div>
               <p className="text-xs text-muted-foreground">
-                O link é válido por 1 hora. Verifique também a pasta de spam.
+                Conta afetada: <strong>{email}</strong> — Restaurante: <strong>{slug}</strong>
               </p>
               <Link href={`/login/admin${slug ? `?slug=${slug}` : ""}`}>
                 <Button variant="outline" className="w-full gap-2">
@@ -105,7 +108,7 @@ export default function AdminRecuperarSenha() {
                 />
               </div>
               <Button type="submit" className="w-full" disabled={loading || !email || !slug}>
-                {loading ? "Enviando..." : "Enviar Link de Recuperação"}
+                {loading ? "Enviando..." : "Solicitar Recuperação de Senha"}
               </Button>
               <div className="text-center">
                 <Link

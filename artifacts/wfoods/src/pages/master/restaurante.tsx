@@ -12,8 +12,15 @@ import { toast } from "sonner";
 import {
   ShoppingCart, TrendingUp, Lock, Unlock,
   CreditCard, FlaskConical, DollarSign, AlertTriangle, CheckCircle, Pencil,
-  KeyRound, Eye, EyeOff, Copy, CheckCheck
+  KeyRound, Eye, EyeOff, Copy, CheckCheck, Mail, Bell, X, Save
 } from "lucide-react";
+
+interface PendingReset {
+  id: number;
+  email: string;
+  tenantSlug: string;
+  createdAt: string;
+}
 
 interface TenantDetail {
   id: number;
@@ -35,6 +42,7 @@ interface TenantDetail {
   totalOrders: number;
   totalRevenue: number;
   monthlyRevenue: Record<string, number>;
+  pendingResets: PendingReset[];
 }
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: any }> = {
@@ -60,12 +68,14 @@ export default function MasterRestaurante() {
   const [showFee, setShowFee] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [showResetPassword, setShowResetPassword] = useState(false);
+  const [showEditEmail, setShowEditEmail] = useState(false);
 
   const [paymentMonths, setPaymentMonths] = useState(1);
   const [trialDays, setTrialDays] = useState(14);
   const [blockReason, setBlockReason] = useState("");
   const [newFee, setNewFee] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
+  const [newAdminEmail, setNewAdminEmail] = useState("");
   const [editForm, setEditForm] = useState({ name: "", slug: "", phone: "", cnpj: "", address: "" });
 
   const [showPassword, setShowPassword] = useState(false);
@@ -84,6 +94,7 @@ export default function MasterRestaurante() {
       .then(t => {
         setTenant(t);
         setNewFee(String(t.monthlyFee));
+        setNewAdminEmail(t.email ?? "");
         setEditForm({
           name: t.name,
           slug: t.slug,
@@ -107,6 +118,16 @@ export default function MasterRestaurante() {
       toast.error(e.message ?? "Erro ao executar ação");
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const dismissReset = async (resetId: number) => {
+    try {
+      await apiFetch(`/api/master/password-requests/${resetId}/resolve`, { method: "PATCH" });
+      toast.success("Solicitação dispensada.");
+      load();
+    } catch {
+      toast.error("Erro ao dispensar solicitação.");
     }
   };
 
@@ -174,6 +195,49 @@ export default function MasterRestaurante() {
           </CardContent>
         </Card>
 
+        {/* Pending password reset requests */}
+        {tenant.pendingResets.length > 0 && (
+          <Card className="border-orange-400/40 bg-orange-50/50">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2 text-orange-700">
+                <Bell className="w-4 h-4" />
+                Solicitações de Recuperação de Senha
+                <Badge className="bg-orange-500 text-white text-xs">{tenant.pendingResets.length}</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {tenant.pendingResets.map(r => (
+                <div key={r.id} className="flex items-center justify-between bg-white rounded-lg border border-orange-200 px-3 py-2.5 gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-orange-800 truncate">{r.email}</div>
+                    <div className="text-xs text-orange-600">
+                      Solicitado em {new Date(r.createdAt).toLocaleString("pt-BR")}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      className="gap-1.5 bg-orange-600 hover:bg-orange-700 text-white h-8 text-xs"
+                      onClick={() => { setNewAdminPassword(""); setShowResetPassword(true); }}
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Redefinir
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                      onClick={() => dismissReset(r.id)}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4">
           <Card>
@@ -239,24 +303,73 @@ export default function MasterRestaurante() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid sm:grid-cols-2 gap-3">
+              {/* Email */}
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">E-mail</p>
-                <div className="flex items-center gap-2">
-                  <code className="flex-1 text-sm bg-muted rounded px-2 py-1.5 font-mono">
-                    {tenant.email ?? "—"}
-                  </code>
-                  {tenant.email && (
+                {showEditEmail ? (
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="email"
+                      value={newAdminEmail}
+                      onChange={e => setNewAdminEmail(e.target.value)}
+                      className="h-8 text-sm font-mono"
+                      autoFocus
+                    />
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 shrink-0 text-green-600"
+                      disabled={actionLoading || !newAdminEmail.includes("@")}
+                      onClick={() => {
+                        action(
+                          () => apiFetch(`/api/master/tenants/${id}/admin-email`, {
+                            method: "PATCH",
+                            body: JSON.stringify({ email: newAdminEmail }),
+                          }),
+                          "E-mail atualizado com sucesso!"
+                        );
+                        setShowEditEmail(false);
+                      }}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                    </Button>
                     <Button
                       size="icon"
                       variant="ghost"
                       className="h-8 w-8 shrink-0"
-                      onClick={() => copyToClipboard(tenant.email!, "email")}
+                      onClick={() => { setShowEditEmail(false); setNewAdminEmail(tenant.email ?? ""); }}
                     >
-                      {copiedField === "email" ? <CheckCheck className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      <X className="w-3.5 h-3.5" />
                     </Button>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 text-sm bg-muted rounded px-2 py-1.5 font-mono">
+                      {tenant.email ?? "—"}
+                    </code>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => { setNewAdminEmail(tenant.email ?? ""); setShowEditEmail(true); }}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                    {tenant.email && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 shrink-0"
+                        onClick={() => copyToClipboard(tenant.email!, "email")}
+                      >
+                        {copiedField === "email" ? <CheckCheck className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {/* Password */}
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Senha</p>
                 <div className="flex items-center gap-2">
@@ -288,9 +401,10 @@ export default function MasterRestaurante() {
                 </div>
               </div>
             </div>
+
             <div className="flex items-center justify-between pt-1">
               <p className="text-xs text-muted-foreground">
-                Identificador (slug): <code className="bg-muted rounded px-1 font-mono">{tenant.slug}</code>
+                Slug: <code className="bg-muted rounded px-1 font-mono">{tenant.slug}</code>
               </p>
               <Button
                 size="sm"
@@ -506,7 +620,7 @@ export default function MasterRestaurante() {
           </DialogHeader>
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
-              Define uma nova senha para o acesso administrativo de <strong>{tenant.name}</strong>. O administrador deverá usar esta nova senha para entrar no painel.
+              Define uma nova senha para o acesso administrativo de <strong>{tenant.name}</strong>.
             </p>
             <div className="space-y-2">
               <Label>Nova senha</Label>
@@ -538,91 +652,59 @@ export default function MasterRestaurante() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit dialog */}
+      {/* Edit restaurant info dialog */}
       <Dialog open={showEdit} onOpenChange={setShowEdit}>
         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Pencil className="w-4 h-4 text-primary" />
+              <Pencil className="w-4 h-4" />
               Editar Restaurante
             </DialogTitle>
           </DialogHeader>
-          <form
-            onSubmit={async e => {
-              e.preventDefault();
-              const { name, slug, phone, cnpj, address } = editForm;
-              if (!name || !slug || !phone || !cnpj || !address) {
-                toast.error("Preencha todos os campos.");
-                return;
-              }
-              await action(
-                () => apiFetch(`/api/master/tenants/${id}/info`, {
-                  method: "PATCH",
-                  body: JSON.stringify({ name, slug, phone, cnpj, address }),
-                }),
-                "Dados do restaurante atualizados!"
-              );
-              setShowEdit(false);
-            }}
-            className="space-y-4"
-          >
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label>Nome do Restaurante *</Label>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label>Nome do Restaurante</Label>
+              <Input value={editForm.name} onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Identificador (slug)</Label>
+              <div className="flex items-center gap-1">
+                <span className="text-muted-foreground text-sm shrink-0">/menu/</span>
                 <Input
-                  value={editForm.name}
-                  onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
-                  placeholder="Boteco do João"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Identificador (slug) *</Label>
-                <div className="flex items-center gap-1">
-                  <span className="text-muted-foreground text-sm shrink-0">/menu/</span>
-                  <Input
-                    value={editForm.slug}
-                    onChange={e => setEditForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))}
-                    placeholder="boteco-do-joao"
-                    required
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Telefone *</Label>
-                <Input
-                  value={editForm.phone}
-                  onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))}
-                  placeholder="(11) 99999-9999"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>CNPJ *</Label>
-                <Input
-                  value={editForm.cnpj}
-                  onChange={e => setEditForm(f => ({ ...f, cnpj: e.target.value }))}
-                  placeholder="00.000.000/0000-00"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Endereço *</Label>
-                <Input
-                  value={editForm.address}
-                  onChange={e => setEditForm(f => ({ ...f, address: e.target.value }))}
-                  placeholder="Rua das Flores, 123 — SP"
-                  required
+                  value={editForm.slug}
+                  onChange={e => setEditForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") }))}
                 />
               </div>
             </div>
-            <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setShowEdit(false)}>Cancelar</Button>
-              <Button type="submit" className="flex-1" disabled={actionLoading}>
-                {actionLoading ? "Salvando..." : "Salvar Alterações"}
-              </Button>
+            <div className="space-y-2">
+              <Label>Telefone</Label>
+              <Input value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
             </div>
-          </form>
+            <div className="space-y-2">
+              <Label>CNPJ</Label>
+              <Input value={editForm.cnpj} onChange={e => setEditForm(f => ({ ...f, cnpj: e.target.value }))} />
+            </div>
+            <div className="space-y-2">
+              <Label>Endereço</Label>
+              <Input value={editForm.address} onChange={e => setEditForm(f => ({ ...f, address: e.target.value }))} />
+            </div>
+            <Button
+              className="w-full"
+              disabled={actionLoading || !editForm.name || !editForm.slug}
+              onClick={() => {
+                action(
+                  () => apiFetch(`/api/master/tenants/${id}/info`, {
+                    method: "PATCH",
+                    body: JSON.stringify(editForm),
+                  }),
+                  "Dados do restaurante atualizados!"
+                );
+                setShowEdit(false);
+              }}
+            >
+              Salvar Alterações
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </MasterLayout>
