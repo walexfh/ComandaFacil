@@ -151,6 +151,7 @@ router.post("/master/tenants", requireMaster, async (req, res): Promise<void> =>
     tenantId: tenant.id,
     email: adminEmail.toLowerCase().trim(),
     passwordHash: hashPassword(adminPassword),
+    plainPassword: adminPassword,
     name: "Admin",
     role: "admin",
   });
@@ -186,6 +187,7 @@ router.get("/master/tenants/:id", requireMaster, async (req, res): Promise<void>
     cnpj: t.cnpj,
     address: t.address,
     email: adminUser?.email ?? null,
+    adminPassword: adminUser?.plainPassword ?? null,
     status: getTenantStatus(t),
     rawStatus: t.status,
     monthlyFee: parseFloat(String(t.monthlyFee ?? 0)),
@@ -198,6 +200,35 @@ router.get("/master/tenants/:id", requireMaster, async (req, res): Promise<void>
     totalRevenue,
     monthlyRevenue,
   });
+});
+
+// Reset admin password from master panel
+router.patch("/master/tenants/:id/admin-password", requireMaster, async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id);
+  const { password } = req.body;
+
+  if (!password || String(password).length < 6) {
+    res.status(400).json({ error: "Senha deve ter pelo menos 6 caracteres." });
+    return;
+  }
+
+  const [adminUser] = await db.select().from(usersTable).where(eq(usersTable.tenantId, id));
+  if (!adminUser) {
+    res.status(404).json({ error: "Admin não encontrado para este restaurante." });
+    return;
+  }
+
+  await db
+    .update(usersTable)
+    .set({
+      passwordHash: hashPassword(String(password)),
+      plainPassword: String(password),
+      resetToken: null,
+      resetTokenExpiresAt: null,
+    })
+    .where(eq(usersTable.id, adminUser.id));
+
+  res.json({ success: true });
 });
 
 // Edit restaurant info

@@ -7,6 +7,8 @@ import { MasterAuthProvider } from "@/lib/master-auth";
 import NotFound from "@/pages/not-found";
 import Landing from "@/pages/index";
 import AdminLogin from "@/pages/login/admin";
+import AdminRecuperarSenha from "@/pages/login/admin/recuperar";
+import AdminNovaSenha from "@/pages/login/admin/nova-senha";
 import WaiterLogin from "@/pages/login/garcom";
 import AdminDashboard from "@/pages/admin/index";
 import AdminOrders from "@/pages/admin/orders";
@@ -36,6 +38,8 @@ function Router() {
     <Switch>
       <Route path="/" component={Landing} />
       <Route path="/login/admin" component={AdminLogin} />
+      <Route path="/login/admin/recuperar" component={AdminRecuperarSenha} />
+      <Route path="/login/admin/nova-senha" component={AdminNovaSenha} />
       <Route path="/login/garcom" component={WaiterLogin} />
       <Route path="/cadastro" component={Cadastro} />
       <Route path="/admin" component={AdminDashboard} />

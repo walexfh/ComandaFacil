@@ -11,7 +11,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import {
   ShoppingCart, TrendingUp, Lock, Unlock,
-  CreditCard, FlaskConical, DollarSign, AlertTriangle, CheckCircle, Pencil
+  CreditCard, FlaskConical, DollarSign, AlertTriangle, CheckCircle, Pencil,
+  KeyRound, Eye, EyeOff, Copy, CheckCheck
 } from "lucide-react";
 
 interface TenantDetail {
@@ -19,6 +20,7 @@ interface TenantDetail {
   name: string;
   slug: string;
   email: string | null;
+  adminPassword: string | null;
   phone: string | null;
   cnpj: string | null;
   address: string | null;
@@ -57,12 +59,24 @@ export default function MasterRestaurante() {
   const [showBlock, setShowBlock] = useState(false);
   const [showFee, setShowFee] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   const [paymentMonths, setPaymentMonths] = useState(1);
   const [trialDays, setTrialDays] = useState(14);
   const [blockReason, setBlockReason] = useState("");
   const [newFee, setNewFee] = useState("");
+  const [newAdminPassword, setNewAdminPassword] = useState("");
   const [editForm, setEditForm] = useState({ name: "", slug: "", phone: "", cnpj: "", address: "" });
+
+  const [showPassword, setShowPassword] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const copyToClipboard = async (text: string, field: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopiedField(field);
+    toast.success("Copiado!");
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   const load = () => {
     setLoading(true);
@@ -214,6 +228,82 @@ export default function MasterRestaurante() {
             </CardContent>
           </Card>
         )}
+
+        {/* Admin Credentials */}
+        <Card className="border-amber-500/20 bg-amber-500/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-500" />
+              Credenciais de Acesso do Admin
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">E-mail</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-sm bg-muted rounded px-2 py-1.5 font-mono">
+                    {tenant.email ?? "—"}
+                  </code>
+                  {tenant.email && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => copyToClipboard(tenant.email!, "email")}
+                    >
+                      {copiedField === "email" ? <CheckCheck className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">Senha</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-sm bg-muted rounded px-2 py-1.5 font-mono">
+                    {tenant.adminPassword
+                      ? showPassword ? tenant.adminPassword : "••••••••"
+                      : <span className="text-muted-foreground italic text-xs">Não disponível</span>}
+                  </code>
+                  {tenant.adminPassword && (
+                    <>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 shrink-0"
+                        onClick={() => setShowPassword(v => !v)}
+                      >
+                        {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 shrink-0"
+                        onClick={() => copyToClipboard(tenant.adminPassword!, "password")}
+                      >
+                        {copiedField === "password" ? <CheckCheck className="w-3.5 h-3.5 text-green-500" /> : <Copy className="w-3.5 h-3.5" />}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center justify-between pt-1">
+              <p className="text-xs text-muted-foreground">
+                Identificador (slug): <code className="bg-muted rounded px-1 font-mono">{tenant.slug}</code>
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5 text-amber-600 border-amber-500/40 hover:bg-amber-500/10"
+                onClick={() => { setNewAdminPassword(""); setShowResetPassword(true); }}
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Redefinir Senha
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Actions */}
         <Card>
@@ -400,6 +490,49 @@ export default function MasterRestaurante() {
               setShowFee(false);
             }}>
               Salvar
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reset Admin Password dialog */}
+      <Dialog open={showResetPassword} onOpenChange={setShowResetPassword}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-500" />
+              Redefinir Senha do Admin
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Define uma nova senha para o acesso administrativo de <strong>{tenant.name}</strong>. O administrador deverá usar esta nova senha para entrar no painel.
+            </p>
+            <div className="space-y-2">
+              <Label>Nova senha</Label>
+              <Input
+                type="text"
+                placeholder="Mínimo 6 caracteres"
+                value={newAdminPassword}
+                onChange={e => setNewAdminPassword(e.target.value)}
+                minLength={6}
+              />
+            </div>
+            <Button
+              className="w-full"
+              disabled={actionLoading || newAdminPassword.length < 6}
+              onClick={() => {
+                action(
+                  () => apiFetch(`/api/master/tenants/${id}/admin-password`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ password: newAdminPassword }),
+                  }),
+                  "Senha do admin redefinida com sucesso!"
+                );
+                setShowResetPassword(false);
+              }}
+            >
+              Redefinir Senha
             </Button>
           </div>
         </DialogContent>

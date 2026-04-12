@@ -129,6 +129,14 @@ export default function AdminLogin() {
               <Button type="submit" className="w-full" disabled={adminLogin.isPending}>
                 {adminLogin.isPending ? "Entrando..." : "Entrar"}
               </Button>
+              <div className="text-center">
+                <Link
+                  href={`/login/admin/recuperar${slugFromUrl ? `?slug=${slugFromUrl}` : ""}`}
+                  className="text-sm text-muted-foreground hover:text-primary hover:underline"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
             </form>
           </Form>
           <div className="mt-4 text-center text-sm text-muted-foreground">
