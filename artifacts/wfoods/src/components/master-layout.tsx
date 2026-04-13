@@ -3,15 +3,18 @@ import { useMasterAuth } from "@/lib/master-auth";
 import { Button } from "@/components/ui/button";
 import { LogOut, LayoutDashboard, Building2, ShieldCheck } from "lucide-react";
 import { useLocation, Link } from "wouter";
+import { ThemeProvider, useTheme } from "@/lib/theme";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 interface MasterLayoutProps {
   children: ReactNode;
   title: string;
 }
 
-export function MasterLayout({ children, title }: MasterLayoutProps) {
+function MasterLayoutInner({ children, title }: MasterLayoutProps) {
   const { user, isLoading, logout } = useMasterAuth();
   const [location, setLocation] = useLocation();
+  const { theme } = useTheme();
 
   useEffect(() => {
     if (!isLoading && !user) {
@@ -28,7 +31,7 @@ export function MasterLayout({ children, title }: MasterLayoutProps) {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className={`min-h-screen flex flex-col bg-background ${theme}`}>
       {/* Top bar */}
       <header className="border-b border-border bg-card px-4 py-3 flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-6">
@@ -48,8 +51,9 @@ export function MasterLayout({ children, title }: MasterLayoutProps) {
             ))}
           </nav>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="text-sm text-muted-foreground hidden sm:block">{user.name}</span>
+        <div className="flex items-center gap-1">
+          <span className="text-sm text-muted-foreground hidden sm:block mr-1">{user.name}</span>
+          <ThemeToggle />
           <Button variant="ghost" size="icon" onClick={logout}>
             <LogOut className="w-4 h-4" />
           </Button>
@@ -82,5 +86,13 @@ export function MasterLayout({ children, title }: MasterLayoutProps) {
         {children}
       </main>
     </div>
+  );
+}
+
+export function MasterLayout(props: MasterLayoutProps) {
+  return (
+    <ThemeProvider storageKey="wfoods_theme_master" defaultTheme="light">
+      <MasterLayoutInner {...props} />
+    </ThemeProvider>
   );
 }

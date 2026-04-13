@@ -14,10 +14,14 @@ import {
   Printer,
   ChevronRight
 } from "lucide-react";
+import { ThemeProvider, useTheme } from "@/lib/theme";
+import { ThemeToggle } from "@/components/theme-toggle";
 
-export function AdminLayout({ children }: { children: ReactNode }) {
+function AdminLayoutInner({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation();
   const { user, logout, isLoading } = useAuth();
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
 
   const navItems = [
     { href: "/admin", icon: LayoutDashboard, label: "Dashboard" },
@@ -40,10 +44,20 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     return null; 
   }
 
+  const sidebarGradient = isDark
+    ? "linear-gradient(180deg, #0e2018 0%, #0a1a12 100%)"
+    : "linear-gradient(180deg, #1a3d2b 0%, #14532d 100%)";
+
+  const currentLabel =
+    navItems.find(i =>
+      i.href === location ||
+      (location.startsWith(i.href) && i.href !== "/admin")
+    )?.label ?? "Dashboard";
+
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#f1f5f9]">
+    <div className={`min-h-screen flex flex-col md:flex-row ${isDark ? "dark bg-background" : "bg-[#f1f5f9]"}`}>
       {/* Sidebar */}
-      <aside className="w-full md:w-60 flex-shrink-0 flex flex-col" style={{ background: "linear-gradient(180deg, #1a3d2b 0%, #14532d 100%)" }}>
+      <aside className="w-full md:w-60 flex-shrink-0 flex flex-col" style={{ background: sidebarGradient }}>
         {/* Logo / Brand */}
         <div className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
           <div className="w-8 h-8 rounded-lg bg-white/15 flex items-center justify-center font-black text-white text-sm shadow-inner">W</div>
@@ -91,12 +105,17 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top bar */}
-        <header className="h-14 bg-white border-b border-slate-200 flex items-center px-6 gap-4 shadow-sm flex-shrink-0">
-          <h2 className="text-slate-700 font-semibold text-sm truncate">
-            {navItems.find(i => i.href === location || (location.startsWith(i.href) && i.href !== "/admin"))?.label ?? "Dashboard"}
+        <header className={`h-14 flex items-center px-6 gap-4 shadow-sm flex-shrink-0 border-b ${
+          isDark ? "bg-card border-border" : "bg-white border-slate-200"
+        }`}>
+          <h2 className={`font-semibold text-sm truncate ${isDark ? "text-foreground" : "text-slate-700"}`}>
+            {currentLabel}
           </h2>
           <div className="flex-1" />
-          <span className="text-xs text-slate-400 font-medium">{user.email}</span>
+          <span className={`text-xs font-medium hidden sm:block ${isDark ? "text-muted-foreground" : "text-slate-400"}`}>
+            {user.email}
+          </span>
+          <ThemeToggle />
         </header>
 
         <div className="flex-1 overflow-y-auto p-5 md:p-7">
@@ -104,5 +123,13 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </div>
       </main>
     </div>
+  );
+}
+
+export function AdminLayout({ children }: { children: ReactNode }) {
+  return (
+    <ThemeProvider storageKey="wfoods_theme_admin" defaultTheme="light">
+      <AdminLayoutInner>{children}</AdminLayoutInner>
+    </ThemeProvider>
   );
 }

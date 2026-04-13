@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { LogOut, ArrowLeft } from "lucide-react";
 import { useLocation } from "wouter";
 import { useGarcomNotifications } from "@/hooks/use-garcom-notifications";
+import { ThemeProvider, useTheme } from "@/lib/theme";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 interface GarcomLayoutProps {
   children: ReactNode;
@@ -11,9 +13,10 @@ interface GarcomLayoutProps {
   onBack?: () => void;
 }
 
-export function GarcomLayout({ children, title, onBack }: GarcomLayoutProps) {
+function GarcomLayoutInner({ children, title, onBack }: GarcomLayoutProps) {
   const { user, logout, isLoading } = useAuth();
   const [location, setLocation] = useLocation();
+  const { theme } = useTheme();
   useGarcomNotifications();
 
   useEffect(() => {
@@ -37,7 +40,7 @@ export function GarcomLayout({ children, title, onBack }: GarcomLayoutProps) {
   };
 
   return (
-    <div className="h-dvh flex flex-col bg-background dark overflow-hidden">
+    <div className={`h-dvh flex flex-col bg-background overflow-hidden ${theme}`}>
       {/* Header */}
       <header className="flex-shrink-0 border-b border-border bg-card flex items-center justify-between px-3 py-2.5 sticky top-0 z-10">
         <div className="flex items-center gap-2 min-w-0">
@@ -66,9 +69,12 @@ export function GarcomLayout({ children, title, onBack }: GarcomLayoutProps) {
             )}
           </div>
         </div>
-        <Button variant="ghost" size="icon" className="shrink-0 h-9 w-9" onClick={logout}>
-          <LogOut className="w-4 h-4 text-muted-foreground" />
-        </Button>
+        <div className="flex items-center gap-1">
+          <ThemeToggle />
+          <Button variant="ghost" size="icon" className="shrink-0 h-9 w-9" onClick={logout}>
+            <LogOut className="w-4 h-4 text-muted-foreground" />
+          </Button>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -76,5 +82,13 @@ export function GarcomLayout({ children, title, onBack }: GarcomLayoutProps) {
         {children}
       </main>
     </div>
+  );
+}
+
+export function GarcomLayout(props: GarcomLayoutProps) {
+  return (
+    <ThemeProvider storageKey="wfoods_theme_garcom" defaultTheme="dark">
+      <GarcomLayoutInner {...props} />
+    </ThemeProvider>
   );
 }

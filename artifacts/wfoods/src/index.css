@@ -49,73 +49,73 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ─── Light theme — Public menu & Admin panel ─── */
+/* ─── Light theme ─── */
 :root {
-  --background: 210 20% 97%;
-  --foreground: 215 25% 10%;
+  --background: 210 20% 96%;
+  --foreground: 215 30% 8%;        /* Very dark text — high contrast */
 
   --card: 0 0% 100%;
-  --card-foreground: 215 25% 10%;
-  --card-border: 215 15% 88%;
+  --card-foreground: 215 30% 8%;
+  --card-border: 215 15% 87%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 215 25% 10%;
-  --popover-border: 215 15% 88%;
+  --popover-foreground: 215 30% 8%;
+  --popover-border: 215 15% 87%;
 
-  --primary: 153 55% 28%;       /* Deep green — brand */
+  --primary: 153 55% 26%;          /* Deep green — brand */
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 215 15% 92%;
-  --secondary-foreground: 215 25% 20%;
+  --secondary: 215 15% 91%;
+  --secondary-foreground: 215 30% 15%;
 
-  --muted: 215 15% 94%;
-  --muted-foreground: 215 15% 42%;
+  --muted: 215 15% 93%;
+  --muted-foreground: 215 15% 35%; /* Darker muted — more readable */
 
-  --accent: 35 95% 50%;         /* Amber accent */
+  --accent: 35 95% 46%;            /* Amber accent */
   --accent-foreground: 0 0% 100%;
 
-  --destructive: 0 78% 55%;
+  --destructive: 0 72% 50%;
   --destructive-foreground: 0 0% 100%;
 
-  --border: 215 15% 88%;
-  --input: 215 15% 88%;
-  --ring: 153 55% 28%;
+  --border: 215 15% 87%;
+  --input: 215 15% 87%;
+  --ring: 153 55% 26%;
 
   --radius: 0.5rem;
   --app-font-sans: 'Inter', sans-serif;
 }
 
-/* ─── Dark theme — Garçom PWA (handheld, low light) ─── */
+/* ─── Dark theme ─── */
 .dark {
-  --background: 222 28% 11%;
-  --foreground: 210 30% 96%;
+  --background: 222 30% 9%;
+  --foreground: 210 25% 95%;       /* Bright white text — easy to read */
 
-  --card: 222 22% 16%;
-  --card-foreground: 210 30% 96%;
+  --card: 222 24% 14%;
+  --card-foreground: 210 25% 95%;
   --card-border: 222 20% 22%;
 
-  --popover: 222 22% 16%;
-  --popover-foreground: 210 30% 96%;
+  --popover: 222 24% 14%;
+  --popover-foreground: 210 25% 95%;
   --popover-border: 222 20% 22%;
 
-  --primary: 35 95% 58%;        /* Bright amber for dark mode */
-  --primary-foreground: 222 28% 11%;
+  --primary: 38 96% 55%;           /* Vivid amber — clear on dark */
+  --primary-foreground: 222 30% 9%;
 
-  --secondary: 222 20% 22%;
-  --secondary-foreground: 210 30% 96%;
+  --secondary: 222 20% 21%;
+  --secondary-foreground: 210 25% 90%;
 
-  --muted: 222 20% 20%;
-  --muted-foreground: 215 15% 58%;
+  --muted: 222 20% 18%;
+  --muted-foreground: 215 18% 65%; /* Noticeably lighter — readable */
 
-  --accent: 153 50% 42%;
+  --accent: 153 52% 40%;
   --accent-foreground: 0 0% 100%;
 
-  --destructive: 0 68% 52%;
+  --destructive: 0 70% 54%;
   --destructive-foreground: 0 0% 100%;
 
   --border: 222 20% 22%;
-  --input: 222 20% 22%;
-  --ring: 35 95% 58%;
+  --input: 222 22% 20%;
+  --ring: 38 96% 55%;
 }
 
 @layer base {
