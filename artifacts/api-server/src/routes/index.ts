@@ -11,6 +11,7 @@ import dashboardRouter from "./dashboard";
 import waitersRouter from "./waiters";
 import masterRouter from "./master";
 import publicRouter from "./public";
+import deliveryRouter from "./delivery";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(ordersRouter);
 router.use(paymentsRouter);
 router.use(dashboardRouter);
 router.use(waitersRouter);
+router.use(deliveryRouter);
 
 export default router;

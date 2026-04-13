@@ -4,6 +4,7 @@ export * from "./waiters";
 export * from "./categories";
 export * from "./products";
 export * from "./tables";
+export * from "./delivery_customers";
 export * from "./orders";
 export * from "./order_items";
 export * from "./payments";

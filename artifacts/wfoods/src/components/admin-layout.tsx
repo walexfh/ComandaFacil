@@ -12,7 +12,8 @@ import {
   BarChart3, 
   LogOut,
   Printer,
-  ChevronRight
+  ChevronRight,
+  Bike
 } from "lucide-react";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -26,6 +27,7 @@ function AdminLayoutInner({ children }: { children: ReactNode }) {
   const navItems = [
     { href: "/admin", icon: LayoutDashboard, label: "Dashboard" },
     { href: "/admin/orders", icon: ListOrdered, label: "Pedidos" },
+    { href: "/admin/delivery", icon: Bike, label: "Delivery" },
     { href: "/admin/cardapio", icon: MenuSquare, label: "Cardápio" },
     { href: "/admin/mesas", icon: Grid2X2, label: "Mesas" },
     { href: "/admin/garcons", icon: Users, label: "Garçons" },
