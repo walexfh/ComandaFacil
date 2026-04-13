@@ -1,8 +1,9 @@
 import { Router, type IRouter } from "express";
-import { eq, and, ilike, or, desc, sql } from "drizzle-orm";
+import { eq, and, ilike, or, desc, sql, asc } from "drizzle-orm";
 import {
   db,
   deliveryCustomersTable,
+  deliveryOrderHistoryTable,
   ordersTable,
   orderItemsTable,
   productsTable,
@@ -11,6 +12,8 @@ import {
 } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { broadcast } from "../lib/ws";
+
+const MAX_HISTORY = 3;
 
 const router: IRouter = Router();
 
@@ -45,7 +48,30 @@ router.get("/delivery/customers/search", requireAuth, async (req: AuthenticatedR
     )
     .orderBy(desc(deliveryCustomersTable.orderCount))
     .limit(10);
-  res.json(customers);
+
+  // Attach the last 3 orders history to each customer
+  const customersWithHistory = await Promise.all(
+    customers.map(async (customer) => {
+      const history = await db
+        .select()
+        .from(deliveryOrderHistoryTable)
+        .where(eq(deliveryOrderHistoryTable.customerId, customer.id))
+        .orderBy(desc(deliveryOrderHistoryTable.createdAt))
+        .limit(MAX_HISTORY);
+
+      return {
+        ...customer,
+        orderHistory: history.map((h) => ({
+          ...h,
+          total: parseFloat(h.total as unknown as string),
+          deliveryFee: h.deliveryFee ? parseFloat(h.deliveryFee as unknown as string) : null,
+          items: JSON.parse(h.items) as { productName: string; quantity: number; unitPrice: number }[],
+        })),
+      };
+    })
+  );
+
+  res.json(customersWithHistory);
 });
 
 router.post("/delivery/customers", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -257,6 +283,12 @@ router.post("/delivery/orders/:id/finalize", requireAuth, async (req: Authentica
 
   const total = parseFloat(order.total as unknown as string);
 
+  // Fetch items for history snapshot
+  const items = await db
+    .select()
+    .from(orderItemsTable)
+    .where(eq(orderItemsTable.orderId, orderId));
+
   // Create payment record
   await db.insert(paymentsTable).values({
     tenantId: req.tenantId!,
@@ -268,8 +300,40 @@ router.post("/delivery/orders/:id/finalize", requireAuth, async (req: Authentica
   // Mark order as finalizado
   await db.update(ordersTable).set({ status: "finalizado" }).where(eq(ordersTable.id, orderId));
 
-  // Increment customer order count
+  // Save to order history and increment customer count
   if (order.deliveryCustomerId) {
+    // Insert history record
+    await db.insert(deliveryOrderHistoryTable).values({
+      tenantId: req.tenantId!,
+      customerId: order.deliveryCustomerId,
+      orderId,
+      items: JSON.stringify(
+        items.map((i) => ({
+          productName: i.productName,
+          quantity: i.quantity,
+          unitPrice: parseFloat(i.unitPrice as unknown as string),
+        }))
+      ),
+      total: total.toFixed(2),
+      deliveryFee: order.deliveryFee ? parseFloat(order.deliveryFee as unknown as string).toFixed(2) : null,
+      paymentMethod: method,
+    });
+
+    // Keep only the last MAX_HISTORY records — delete older ones
+    const allHistory = await db
+      .select({ id: deliveryOrderHistoryTable.id })
+      .from(deliveryOrderHistoryTable)
+      .where(eq(deliveryOrderHistoryTable.customerId, order.deliveryCustomerId))
+      .orderBy(desc(deliveryOrderHistoryTable.createdAt));
+
+    if (allHistory.length > MAX_HISTORY) {
+      const toDelete = allHistory.slice(MAX_HISTORY).map((h) => h.id);
+      for (const hid of toDelete) {
+        await db.delete(deliveryOrderHistoryTable).where(eq(deliveryOrderHistoryTable.id, hid));
+      }
+    }
+
+    // Increment order count
     await db
       .update(deliveryCustomersTable)
       .set({ orderCount: sql`${deliveryCustomersTable.orderCount} + 1` })

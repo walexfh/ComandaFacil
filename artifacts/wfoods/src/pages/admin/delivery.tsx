@@ -16,7 +16,7 @@ import { formatCurrency } from "@/lib/utils";
 import {
   Plus, Search, Phone, MapPin, User, Package, Printer,
   CheckCircle2, Bike, ChefHat, Clock, CreditCard, Banknote,
-  Smartphone, Trash2, Minus, ShoppingCart, Star, X
+  Smartphone, Minus, ShoppingCart, Star, X, History, ChevronDown, ChevronUp
 } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL ?? "/";
@@ -34,10 +34,20 @@ async function apiFetch(path: string, opts?: RequestInit) {
   return res.json();
 }
 
+type OrderHistoryItem = {
+  productName: string; quantity: number; unitPrice: number;
+};
+
+type OrderHistoryEntry = {
+  id: number; orderId: number; total: number; deliveryFee?: number | null;
+  paymentMethod?: string | null; createdAt: string; items: OrderHistoryItem[];
+};
+
 type DeliveryCustomer = {
   id: number; tenantId: number; name: string; phone: string;
   address: string; complement?: string | null; neighborhood?: string | null;
   city?: string | null; notes?: string | null; orderCount: number;
+  orderHistory?: OrderHistoryEntry[];
 };
 
 type DeliveryOrderItem = {
@@ -76,6 +86,57 @@ const PAYMENT_METHODS = [
   { value: "pix", label: "Pix", icon: Smartphone },
   { value: "cartao", label: "Cartão", icon: CreditCard },
 ];
+
+// ─── Customer History Section ──────────────────────────────────────────────────
+
+const METHOD_LABELS_SHORT: Record<string, string> = {
+  dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão",
+};
+
+function CustomerOrderHistory({ history }: { history: OrderHistoryEntry[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!history || history.length === 0) return null;
+
+  return (
+    <div className="mt-2">
+      <button
+        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+        onClick={(e) => { e.stopPropagation(); setExpanded(v => !v); }}
+      >
+        <History className="w-3 h-3" />
+        Histórico de pedidos ({history.length})
+        {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+      </button>
+
+      {expanded && (
+        <div className="mt-2 space-y-2">
+          {history.map((entry, i) => (
+            <div key={entry.id} className="bg-muted/50 rounded-lg p-2 text-xs border border-border/60">
+              <div className="flex items-center justify-between mb-1">
+                <span className="font-semibold text-muted-foreground">
+                  {i === 0 ? "Último pedido" : i === 1 ? "Penúltimo" : "Anterior"}
+                  {" — "}{format(new Date(entry.createdAt), "dd/MM/yy 'às' HH:mm", { locale: ptBR })}
+                </span>
+                <span className="font-bold text-foreground">{formatCurrency(entry.total)}</span>
+              </div>
+              <div className="space-y-0.5 text-muted-foreground">
+                {entry.items.map((item, j) => (
+                  <div key={j}>{item.quantity}x {item.productName}</div>
+                ))}
+              </div>
+              {entry.paymentMethod && (
+                <div className="mt-1 text-muted-foreground/70">
+                  {METHOD_LABELS_SHORT[entry.paymentMethod] ?? entry.paymentMethod}
+                  {entry.deliveryFee ? ` · Taxa: ${formatCurrency(entry.deliveryFee)}` : ""}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ─── Print Receipt ─────────────────────────────────────────────────────────────
 
@@ -439,8 +500,8 @@ function NewOrderDialog({ open, onClose, onSuccess }: { open: boolean; onClose: 
                       className="border border-border rounded-lg p-3 cursor-pointer hover:bg-muted/50 transition-colors"
                       onClick={() => { setSelectedCustomer(c); setCustomerSearch(c.phone); setIsNewCustomer(false); }}
                     >
-                      <div className="flex items-center justify-between">
-                        <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex-1 min-w-0">
                           <div className="font-semibold text-sm">{c.name}</div>
                           <div className="text-xs text-muted-foreground flex items-center gap-1">
                             <Phone className="w-3 h-3" /> {c.phone}
@@ -448,9 +509,10 @@ function NewOrderDialog({ open, onClose, onSuccess }: { open: boolean; onClose: 
                           <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
                             <MapPin className="w-3 h-3" /> {c.address}
                           </div>
+                          <CustomerOrderHistory history={c.orderHistory ?? []} />
                         </div>
                         {c.orderCount > 0 && (
-                          <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-600 border-amber-500/30">
+                          <Badge variant="outline" className="text-xs bg-amber-500/10 text-amber-600 border-amber-500/30 flex-shrink-0">
                             <Star className="w-3 h-3 mr-1" />{c.orderCount} pedidos
                           </Badge>
                         )}
@@ -463,7 +525,7 @@ function NewOrderDialog({ open, onClose, onSuccess }: { open: boolean; onClose: 
               {selectedCustomer && (
                 <div className="border border-primary/40 rounded-lg p-3 bg-primary/5">
                   <div className="flex items-start justify-between">
-                    <div>
+                    <div className="flex-1 min-w-0">
                       <div className="font-semibold">{selectedCustomer.name}</div>
                       <div className="text-sm text-muted-foreground"><Phone className="w-3 h-3 inline mr-1" />{selectedCustomer.phone}</div>
                       <div className="text-sm text-muted-foreground"><MapPin className="w-3 h-3 inline mr-1" />{selectedCustomer.address}</div>
@@ -474,6 +536,7 @@ function NewOrderDialog({ open, onClose, onSuccess }: { open: boolean; onClose: 
                           <Star className="w-3 h-3 inline mr-1" />Cliente fiel — {selectedCustomer.orderCount} pedido{selectedCustomer.orderCount !== 1 ? "s" : ""} anteriores
                         </div>
                       )}
+                      <CustomerOrderHistory history={selectedCustomer.orderHistory ?? []} />
                     </div>
                     <Button size="sm" variant="ghost" onClick={() => { setSelectedCustomer(null); setCustomerSearch(""); }}>
                       <X className="w-4 h-4" />
