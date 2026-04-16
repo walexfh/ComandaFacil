@@ -5,16 +5,27 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Trash2, QrCode, Download, Copy, RotateCcw, History, Printer } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Plus, Trash2, QrCode, Download, Copy, RotateCcw, History, Printer, Percent } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useMutation } from "@tanstack/react-query";
 import { QRCodeCanvas } from "qrcode.react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+
+const BASE = import.meta.env.BASE_URL ?? "/";
+
+function authHeaders() {
+  const token = localStorage.getItem("wfoods_token");
+  const h: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) h["Authorization"] = `Bearer ${token}`;
+  return h;
+}
 
 function getMenuUrl(tenantSlug: string, tableNumber: number) {
   return `${window.location.origin}/menu/${tenantSlug}?mesa=${tableNumber}`;
@@ -38,7 +49,6 @@ type HistorySession = {
   total: number;
 };
 
-const PICKUP_THRESHOLD = 80;
 const SERVICE_FEE_RATE = 0.10;
 
 export default function AdminMesas() {
@@ -55,6 +65,22 @@ export default function AdminMesas() {
   const [qrTable, setQrTable] = useState<{ number: number; label?: string | null } | null>(null);
   const [reopenLoading, setReopenLoading] = useState<number | null>(null);
   const [printSession, setPrintSession] = useState<HistorySession | null>(null);
+
+  const toggleServiceFee = useMutation({
+    mutationFn: async ({ tableId, chargeServiceFee }: { tableId: number; chargeServiceFee: boolean }) => {
+      const res = await fetch(`${BASE}api/tables/${tableId}`, {
+        method: "PATCH",
+        headers: authHeaders(),
+        body: JSON.stringify({ chargeServiceFee }),
+      });
+      if (!res.ok) throw new Error(await res.text());
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: getListTablesQueryKey() });
+    },
+    onError: () => toast.error("Erro ao atualizar taxa da mesa"),
+  });
 
   const tableMap = useMemo(() => {
     const map: Record<number, { number: number; label?: string | null }> = {};
@@ -243,55 +269,83 @@ export default function AdminMesas() {
           {isLoading ? (
             <div>Carregando...</div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
-              {tables?.map((table) => {
-                const menuUrl = getMenuUrl(tenantSlug, table.number);
-                return (
-                  <Card key={table.id} className="flex flex-col text-center">
-                    <CardHeader className="p-4 pb-0">
-                      <CardTitle className="text-3xl text-primary">{table.number}</CardTitle>
-                      {table.label && <CardDescription>{table.label}</CardDescription>}
-                    </CardHeader>
-                    <CardContent className="p-4 pt-3 flex-1 flex flex-col items-center gap-2">
-                      <div
-                        className="cursor-pointer hover:opacity-80 transition-opacity"
-                        onClick={() => setQrTable({ number: table.number, label: table.label })}
-                        title="Clique para ampliar o QR Code"
-                      >
-                        <QRCodeCanvas
-                          id={`qr-canvas-${table.number}`}
-                          value={menuUrl}
-                          size={96}
-                          bgColor="#ffffff"
-                          fgColor="#111111"
-                          level="M"
-                        />
-                      </div>
-                      <span className={`text-xs ${table.active ? "text-green-500" : "text-red-500"}`}>
-                        {table.active ? "Ativa" : "Inativa"}
-                      </span>
-                    </CardContent>
-                    <CardFooter className="p-2 flex justify-between bg-muted/50 border-t gap-1">
-                      <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-primary" title="Copiar link do menu" onClick={() => handleCopyLink(table.number)}>
-                        <Copy className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-primary" title="Baixar QR Code" onClick={() => handleDownloadQR(table.number)}>
-                        <Download className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-foreground" title="Ver QR Code ampliado" onClick={() => setQrTable({ number: table.number, label: table.label })}>
-                        <QrCode className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="sm" className="flex-1 text-destructive hover:text-destructive/90 hover:bg-destructive/10" title="Excluir mesa" onClick={() => handleDelete(table.id)}>
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </CardFooter>
-                  </Card>
-                );
-              })}
-              {(!tables || tables.length === 0) && (
-                <div className="col-span-full text-center py-12 text-muted-foreground">Nenhuma mesa cadastrada.</div>
-              )}
-            </div>
+            <TooltipProvider>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                {tables?.map((table) => {
+                  const menuUrl = getMenuUrl(tenantSlug, table.number);
+                  const chargesServiceFee = table.chargeServiceFee;
+                  return (
+                    <Card key={table.id} className={`flex flex-col text-center ${!chargesServiceFee ? "border-blue-400/40 bg-blue-500/5" : ""}`}>
+                      <CardHeader className="p-4 pb-0">
+                        <CardTitle className={`text-3xl ${chargesServiceFee ? "text-primary" : "text-blue-500"}`}>
+                          {table.number}
+                        </CardTitle>
+                        {table.label && <CardDescription>{table.label}</CardDescription>}
+                      </CardHeader>
+                      <CardContent className="p-4 pt-3 flex-1 flex flex-col items-center gap-2">
+                        <div
+                          className="cursor-pointer hover:opacity-80 transition-opacity"
+                          onClick={() => setQrTable({ number: table.number, label: table.label })}
+                          title="Clique para ampliar o QR Code"
+                        >
+                          <QRCodeCanvas
+                            id={`qr-canvas-${table.number}`}
+                            value={menuUrl}
+                            size={80}
+                            bgColor="#ffffff"
+                            fgColor="#111111"
+                            level="M"
+                          />
+                        </div>
+
+                        {/* Taxa de Serviço Toggle */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <div
+                              className={`flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                                chargesServiceFee
+                                  ? "bg-primary/10 text-primary hover:bg-primary/20"
+                                  : "bg-blue-500/10 text-blue-500 hover:bg-blue-500/20"
+                              }`}
+                              onClick={() => toggleServiceFee.mutate({ tableId: table.id, chargeServiceFee: !chargesServiceFee })}
+                            >
+                              <Percent className="w-3 h-3" />
+                              <Switch
+                                checked={chargesServiceFee}
+                                onCheckedChange={(v) => toggleServiceFee.mutate({ tableId: table.id, chargeServiceFee: v })}
+                                onClick={(e) => e.stopPropagation()}
+                                className="scale-75"
+                              />
+                              <span>{chargesServiceFee ? "10%" : "Isento"}</span>
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p>{chargesServiceFee ? "Taxa de serviço ativa — clique para desativar" : "Mesa isenta de taxa — clique para ativar"}</p>
+                          </TooltipContent>
+                        </Tooltip>
+                      </CardContent>
+                      <CardFooter className="p-2 flex justify-between bg-muted/50 border-t gap-1">
+                        <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-primary" title="Copiar link do menu" onClick={() => handleCopyLink(table.number)}>
+                          <Copy className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-primary" title="Baixar QR Code" onClick={() => handleDownloadQR(table.number)}>
+                          <Download className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" className="flex-1 text-muted-foreground hover:text-foreground" title="Ver QR Code ampliado" onClick={() => setQrTable({ number: table.number, label: table.label })}>
+                          <QrCode className="w-3.5 h-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" className="flex-1 text-destructive hover:text-destructive/90 hover:bg-destructive/10" title="Excluir mesa" onClick={() => handleDelete(table.id)}>
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                  );
+                })}
+                {(!tables || tables.length === 0) && (
+                  <div className="col-span-full text-center py-12 text-muted-foreground">Nenhuma mesa cadastrada.</div>
+                )}
+              </div>
+            </TooltipProvider>
           )}
         </TabsContent>
 
@@ -375,7 +429,8 @@ export default function AdminMesas() {
           </DialogHeader>
 
           {printSession && (() => {
-            const isPickup = printSession.tableNumber > PICKUP_THRESHOLD;
+            const tableData = tables?.find(t => t.id === printSession.tableId);
+            const chargesServiceFee = tableData?.chargeServiceFee ?? true;
             const allItems = (() => {
               const map = new Map<string, { name: string; qty: number; unit: number }>();
               for (const order of printSession.orders) {
@@ -396,7 +451,7 @@ export default function AdminMesas() {
             })();
 
             const subtotal = allItems.reduce((s, i) => s + i.unit * i.qty, 0);
-            const serviceFee = isPickup ? 0 : subtotal * SERVICE_FEE_RATE;
+            const serviceFee = chargesServiceFee ? subtotal * SERVICE_FEE_RATE : 0;
             const total = subtotal + serviceFee;
             const closedAt = format(new Date(printSession.closedAt), "dd/MM/yyyy 'às' HH:mm", { locale: ptBR });
             const restaurantName = tenantSlug.replace(/-/g, " ").toUpperCase();
@@ -446,14 +501,14 @@ export default function AdminMesas() {
                   {/* Meta */}
                   <div className="py-2 border-b border-dashed border-gray-400">
                     <div className="flex justify-between">
-                      <span>{isPickup ? `RETIRADA #${printSession.tableNumber}` : `MESA: ${printSession.tableNumber}`}</span>
+                      <span>MESA: {printSession.tableNumber}</span>
                       <span>Nº {printSession.orders[0]?.id ?? "—"}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Data/Hora:</span>
                       <span>{closedAt}</span>
                     </div>
-                    {isPickup && <div className="text-center font-bold mt-1">*** PEDIDO PARA RETIRADA ***</div>}
+                    {!chargesServiceFee && <div className="text-center font-bold mt-1">*** MESA ISENTA DE TAXA ***</div>}
                   </div>
 
                   {/* Items header */}
@@ -482,15 +537,15 @@ export default function AdminMesas() {
                       <span>SUBTOTAL</span>
                       <span>{formatCurrency(subtotal)}</span>
                     </div>
-                    {isPickup ? (
-                      <div className="flex justify-between">
-                        <span>TAXA SERVIÇO</span>
-                        <span>ISENTO (RETIRADA)</span>
-                      </div>
-                    ) : (
+                    {chargesServiceFee ? (
                       <div className="flex justify-between">
                         <span>TAXA SERVIÇO (10%)</span>
                         <span>{formatCurrency(serviceFee)}</span>
+                      </div>
+                    ) : (
+                      <div className="flex justify-between">
+                        <span>TAXA SERVIÇO</span>
+                        <span>ISENTO</span>
                       </div>
                     )}
                   </div>

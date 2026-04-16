@@ -322,6 +322,7 @@ export const ListTablesResponseItem = zod.object({
   number: zod.number(),
   label: zod.string().nullish(),
   active: zod.boolean(),
+  chargeServiceFee: zod.boolean(),
   createdAt: zod.string(),
 });
 export const ListTablesResponse = zod.array(ListTablesResponseItem);
@@ -345,6 +346,7 @@ export const UpdateTableBody = zod.object({
   number: zod.number().nullish(),
   label: zod.string().nullish(),
   active: zod.boolean().nullish(),
+  chargeServiceFee: zod.boolean().nullish(),
 });
 
 export const UpdateTableResponse = zod.object({
@@ -353,6 +355,7 @@ export const UpdateTableResponse = zod.object({
   number: zod.number(),
   label: zod.string().nullish(),
   active: zod.boolean(),
+  chargeServiceFee: zod.boolean(),
   createdAt: zod.string(),
 });
 

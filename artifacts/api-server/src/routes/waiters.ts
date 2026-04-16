@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, sql, ne } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 import { db, waitersTable, ordersTable, orderItemsTable, tablesTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { hashPassword } from "../lib/auth";
@@ -10,7 +10,6 @@ import {
 
 const router: IRouter = Router();
 
-const PICKUP_THRESHOLD = 80;
 const SERVICE_FEE_RATE = 0.10;
 
 router.get("/waiters", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -43,7 +42,7 @@ router.get("/waiters/service-fee-report", requireAuth, async (req: Authenticated
         eq(ordersTable.tenantId, tenantId),
         eq(ordersTable.type, "table"),
         eq(ordersTable.status, "finalizado"),
-        sql`${tablesTable.number} <= ${PICKUP_THRESHOLD}`
+        eq(tablesTable.chargeServiceFee, true)
       )
     );
 

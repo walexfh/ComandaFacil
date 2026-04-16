@@ -9,6 +9,7 @@ export const tablesTable = pgTable("tables", {
   number: integer("number").notNull(),
   label: text("label"),
   active: boolean("active").notNull().default(true),
+  chargeServiceFee: boolean("charge_service_fee").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

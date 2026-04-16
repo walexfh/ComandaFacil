@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
-import { db, tenantsTable, usersTable, allowedEmailsTable, registrationRequestsTable } from "@workspace/db";
+import { db, tenantsTable, usersTable, allowedEmailsTable, registrationRequestsTable, tablesTable } from "@workspace/db";
 import { hashPassword } from "../lib/auth";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { sendEmailNotification, sendWhatsAppNotification } from "../lib/notifications";
@@ -95,6 +95,14 @@ router.post("/tenants", async (req, res): Promise<void> => {
     name: "Admin",
     role: "admin",
   });
+
+  // Auto-generate 50 tables for the new restaurant
+  const defaultTables = Array.from({ length: 50 }, (_, i) => ({
+    tenantId: tenant.id,
+    number: i + 1,
+    chargeServiceFee: true,
+  }));
+  await db.insert(tablesTable).values(defaultTables);
 
   res.status(201).json(tenant);
 });

@@ -57,6 +57,7 @@ router.patch("/tables/:tableId", requireAuth, async (req: AuthenticatedRequest, 
   if (parsed.data.number != null) updateData.number = parsed.data.number;
   if (parsed.data.label != null) updateData.label = parsed.data.label;
   if (parsed.data.active != null) updateData.active = parsed.data.active;
+  if (parsed.data.chargeServiceFee != null) updateData.chargeServiceFee = parsed.data.chargeServiceFee;
 
   const [table] = await db
     .update(tablesTable)
