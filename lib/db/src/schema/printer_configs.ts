@@ -8,6 +8,8 @@ export const printerConfigsTable = pgTable("printer_configs", {
   label: text("label").notNull(),
   emoji: text("emoji").notNull().default("🖨️"),
   isDefault: boolean("is_default").notNull().default(false),
+  ipAddress: text("ip_address"),
+  port: integer("port").default(9100),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

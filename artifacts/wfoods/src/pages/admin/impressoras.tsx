@@ -3,10 +3,12 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Printer, Copy, CheckCheck, ExternalLink, Info, Pencil, X, Check } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import {
+  Printer, Info, Pencil, X, Check, Wifi, WifiOff, FlaskConical, Loader2
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useAuth } from "@/lib/auth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 type PrinterConfig = {
@@ -15,6 +17,8 @@ type PrinterConfig = {
   label: string;
   emoji: string;
   isDefault: boolean;
+  ipAddress: string | null;
+  port: number | null;
 };
 
 const EMOJI_OPTIONS = ["🍳", "🍺", "🧾", "🥗", "🍟", "🖨️", "🍕", "🍰", "🍹", "🔥", "❄️", "📦", "⭐", "🎯"];
@@ -49,15 +53,19 @@ function getToken() {
   return localStorage.getItem("wfoods_token");
 }
 
+function getBase() {
+  return import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
+}
+
+function authHeader() {
+  return { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" };
+}
+
 function usePrinters() {
   return useQuery<PrinterConfig[]>({
     queryKey: ["printers"],
     queryFn: async () => {
-      const token = getToken();
-      const base = import.meta.env.BASE_URL ?? "/";
-      const res = await fetch(`${base}api/printers`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch(`${getBase()}/api/printers`, { headers: authHeader() });
       if (!res.ok) throw new Error("Falha ao carregar impressoras");
       return res.json();
     },
@@ -65,69 +73,73 @@ function usePrinters() {
 }
 
 export default function AdminImpressoras() {
-  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: printers = [], isLoading } = usePrinters();
 
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editLabel, setEditLabel] = useState("");
   const [editEmoji, setEditEmoji] = useState("🖨️");
-
-  const getStationUrl = (key: string) => {
-    const base = window.location.origin + (import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "");
-    return `${base}/print-station?sector=${key}&slug=${user?.tenantSlug ?? ""}`;
-  };
-
-  const handleCopy = async (key: string) => {
-    await navigator.clipboard.writeText(getStationUrl(key));
-    setCopiedKey(key);
-    toast.success("Link copiado!");
-    setTimeout(() => setCopiedKey(null), 2000);
-  };
-
-  const handleOpen = (key: string) => window.open(getStationUrl(key), "_blank");
+  const [editIp, setEditIp] = useState("");
+  const [editPort, setEditPort] = useState("9100");
+  const [testingId, setTestingId] = useState<number | null>(null);
 
   const editMutation = useMutation({
-    mutationFn: async ({ id, label, emoji }: { id: number; label: string; emoji: string }) => {
-      const token = getToken();
-      const base = import.meta.env.BASE_URL ?? "/";
-      const res = await fetch(`${base}api/printers/${id}`, {
+    mutationFn: async ({ id, label, emoji, ipAddress, port }: {
+      id: number; label: string; emoji: string; ipAddress: string; port: string;
+    }) => {
+      const res = await fetch(`${getBase()}/api/printers/${id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ label, emoji }),
+        headers: authHeader(),
+        body: JSON.stringify({ label, emoji, ipAddress: ipAddress || null, port: parseInt(port) || 9100 }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error ?? err.message ?? "Erro ao salvar");
+        throw new Error(err.error ?? "Erro ao salvar");
       }
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["printers"] });
-      toast.success("Nome da impressora atualizado!");
+      toast.success("Impressora atualizada!");
       setEditingId(null);
     },
     onError: (err: Error) => toast.error(err.message),
+  });
+
+  const testMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const res = await fetch(`${getBase()}/api/printers/${id}/test`, {
+        method: "POST",
+        headers: authHeader(),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Falha no teste");
+      return body;
+    },
+    onSuccess: (data) => toast.success(data.message ?? "Teste enviado!"),
+    onError: (err: Error) => toast.error(err.message),
+    onSettled: () => setTestingId(null),
   });
 
   const startEdit = (p: PrinterConfig) => {
     setEditingId(p.id);
     setEditLabel(p.label);
     setEditEmoji(p.emoji);
+    setEditIp(p.ipAddress ?? "");
+    setEditPort(String(p.port ?? 9100));
   };
 
   const cancelEdit = () => setEditingId(null);
 
   const confirmEdit = (id: number) => {
-    if (!editLabel.trim()) {
-      toast.error("O nome não pode ficar vazio");
-      return;
-    }
-    editMutation.mutate({ id, label: editLabel.trim(), emoji: editEmoji });
+    if (!editLabel.trim()) { toast.error("O nome não pode ficar vazio"); return; }
+    editMutation.mutate({ id, label: editLabel.trim(), emoji: editEmoji, ipAddress: editIp, port: editPort });
+  };
+
+  const handleTest = (p: PrinterConfig) => {
+    if (!p.ipAddress) { toast.error("Configure o IP da impressora antes de testar"); return; }
+    setTestingId(p.id);
+    testMutation.mutate(p.id);
   };
 
   return (
@@ -138,7 +150,7 @@ export default function AdminImpressoras() {
           Impressoras
         </h1>
         <p className="text-muted-foreground mt-1">
-          Configure as impressoras de destino para cada setor. Clique no lápis para renomear.
+          Configure o IP e porta de cada impressora térmica de rede. A impressão é automática via TCP.
         </p>
       </div>
 
@@ -146,12 +158,12 @@ export default function AdminImpressoras() {
         <CardContent className="p-4 flex gap-3">
           <Info className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
           <div className="space-y-1 text-sm">
-            <p className="font-semibold text-foreground">Como funciona</p>
+            <p className="font-semibold text-foreground">Como funciona a impressão direta</p>
             <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
               <li>Configure o <strong className="text-foreground">setor de impressão</strong> em cada produto (Cardápio → editar produto)</li>
-              <li>Abra o <strong className="text-foreground">link da estação</strong> abaixo no computador conectado à impressora de cada setor</li>
-              <li>Quando um garçom fizer um pedido, a <strong className="text-foreground">impressão acontece automaticamente</strong> naquela estação</li>
-              <li>Deixe a aba sempre aberta — ela funciona em tempo real via conexão direta com o sistema</li>
+              <li>Informe o <strong className="text-foreground">IP de rede</strong> de cada impressora térmica (ex: 192.168.0.120) e a porta (padrão: 9100)</li>
+              <li>Quando um garçom fizer um pedido, o servidor envia o cupom <strong className="text-foreground">diretamente via TCP</strong> — sem navegador, sem clique manual</li>
+              <li>Use o botão <strong className="text-foreground">Testar</strong> para verificar a conexão com a impressora</li>
             </ol>
           </div>
         </CardContent>
@@ -164,6 +176,7 @@ export default function AdminImpressoras() {
           {printers.map((printer) => {
             const color = colorForKey(printer.key);
             const isEditing = editingId === printer.id;
+            const configured = !!printer.ipAddress;
 
             return (
               <Card key={printer.id} className={`border overflow-hidden ${color}`}>
@@ -171,7 +184,6 @@ export default function AdminImpressoras() {
                   <div className="flex items-center justify-between gap-2">
                     {isEditing ? (
                       <div className="flex flex-col gap-2 flex-1">
-                        {/* Emoji picker */}
                         <div className="flex flex-wrap gap-1">
                           {EMOJI_OPTIONS.map(e => (
                             <button
@@ -185,7 +197,6 @@ export default function AdminImpressoras() {
                             </button>
                           ))}
                         </div>
-                        {/* Label input */}
                         <Input
                           value={editLabel}
                           onChange={e => setEditLabel(e.target.value)}
@@ -197,26 +208,6 @@ export default function AdminImpressoras() {
                             if (e.key === "Escape") cancelEdit();
                           }}
                         />
-                        <div className="flex gap-2">
-                          <Button
-                            size="sm"
-                            className="flex-1 gap-1.5 h-8 text-xs"
-                            onClick={() => confirmEdit(printer.id)}
-                            disabled={editMutation.isPending}
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                            {editMutation.isPending ? "Salvando..." : "Salvar"}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="gap-1.5 h-8 text-xs"
-                            onClick={cancelEdit}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                            Cancelar
-                          </Button>
-                        </div>
                       </div>
                     ) : (
                       <>
@@ -229,7 +220,7 @@ export default function AdminImpressoras() {
                           variant="ghost"
                           className="h-7 w-7 flex-shrink-0"
                           onClick={() => startEdit(printer)}
-                          title="Renomear"
+                          title="Editar"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </Button>
@@ -240,35 +231,107 @@ export default function AdminImpressoras() {
                   {!isEditing && (
                     <div className="flex items-center gap-2 mt-1">
                       <Badge variant="secondary" className="text-xs font-mono">{printer.key}</Badge>
+                      {configured ? (
+                        <Badge className="text-xs gap-1 bg-green-500/20 text-green-700 border-green-500/30 hover:bg-green-500/20">
+                          <Wifi className="w-3 h-3" /> Configurada
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="text-xs gap-1 text-muted-foreground">
+                          <WifiOff className="w-3 h-3" /> Sem IP
+                        </Badge>
+                      )}
                     </div>
                   )}
                 </CardHeader>
 
-                {!isEditing && (
-                  <CardContent className="p-5 pt-0 space-y-3">
-                    <div className="rounded-md bg-muted p-2 text-xs font-mono text-muted-foreground break-all">
-                      {getStationUrl(printer.key)}
-                    </div>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="flex-1 gap-1.5"
-                        onClick={() => handleCopy(printer.key)}
-                      >
-                        {copiedKey === printer.key ? (
-                          <><CheckCheck className="w-3.5 h-3.5 text-green-500" /> Copiado!</>
-                        ) : (
-                          <><Copy className="w-3.5 h-3.5" /> Copiar Link</>
-                        )}
-                      </Button>
-                      <Button size="sm" className="gap-1.5" onClick={() => handleOpen(printer.key)}>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        Abrir
-                      </Button>
-                    </div>
-                  </CardContent>
-                )}
+                <CardContent className="p-5 pt-0 space-y-3">
+                  {isEditing ? (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">IP da Impressora</Label>
+                        <Input
+                          value={editIp}
+                          onChange={e => setEditIp(e.target.value)}
+                          placeholder="192.168.0.120"
+                          className="h-8 text-sm font-mono"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold">Porta TCP</Label>
+                        <Input
+                          value={editPort}
+                          onChange={e => setEditPort(e.target.value)}
+                          placeholder="9100"
+                          className="h-8 text-sm font-mono"
+                          type="number"
+                          min={1}
+                          max={65535}
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          className="flex-1 gap-1.5 h-8 text-xs"
+                          onClick={() => confirmEdit(printer.id)}
+                          disabled={editMutation.isPending}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          {editMutation.isPending ? "Salvando..." : "Salvar"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1.5 h-8 text-xs"
+                          onClick={cancelEdit}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          Cancelar
+                        </Button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="rounded-md bg-muted/60 p-3 space-y-1 text-sm">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground text-xs">Endereço IP</span>
+                          <span className="font-mono font-semibold text-sm">
+                            {printer.ipAddress ?? <span className="text-muted-foreground italic">não definido</span>}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground text-xs">Porta TCP</span>
+                          <span className="font-mono font-semibold text-sm">{printer.port ?? 9100}</span>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="flex-1 gap-1.5"
+                          onClick={() => startEdit(printer)}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Configurar IP
+                        </Button>
+                        <Button
+                          size="sm"
+                          className="gap-1.5"
+                          variant={configured ? "default" : "secondary"}
+                          disabled={!configured || testingId === printer.id}
+                          onClick={() => handleTest(printer)}
+                          title={!configured ? "Configure o IP primeiro" : "Enviar cupom de teste"}
+                        >
+                          {testingId === printer.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <FlaskConical className="w-3.5 h-3.5" />
+                          )}
+                          Testar
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </CardContent>
               </Card>
             );
           })}
@@ -277,24 +340,25 @@ export default function AdminImpressoras() {
 
       <Card className="mt-6">
         <CardHeader className="p-5 pb-3">
-          <CardTitle className="text-base">Dicas de configuração</CardTitle>
+          <CardTitle className="text-base">Configuração de rede</CardTitle>
+          <CardDescription>Como encontrar o IP da impressora e configurar a rede local</CardDescription>
         </CardHeader>
         <CardContent className="p-5 pt-0 grid md:grid-cols-2 gap-4 text-sm text-muted-foreground">
           <div>
-            <p className="font-medium text-foreground mb-1">🔌 Impressora USB direta (recomendado)</p>
-            <p>Na estação de impressão, clique em <strong className="text-foreground">Conectar USB</strong> e selecione a impressora. Os pedidos são enviados diretamente via protocolo ESC/POS. Funciona no Chrome e Edge.</p>
+            <p className="font-medium text-foreground mb-1">🔎 Encontrando o IP da impressora</p>
+            <p>Acesse o menu da impressora e imprima uma página de configuração de rede — o IP fixo estará listado. Alternativamente, configure um IP fixo no roteador pelo MAC address da impressora.</p>
           </div>
           <div>
-            <p className="font-medium text-foreground mb-1">🖨️ Impressão via navegador (alternativa)</p>
-            <p>Se não usar USB direta, a estação imprime via diálogo do navegador. Configure a impressora como padrão no sistema operacional.</p>
+            <p className="font-medium text-foreground mb-1">📡 Porta padrão (9100)</p>
+            <p>A maioria das impressoras térmicas de rede (Epson, Bixolon, Daruma, Elgin) usa a porta 9100 para impressão RAW. Verifique o manual se a conexão falhar.</p>
           </div>
           <div>
-            <p className="font-medium text-foreground mb-1">💻 Dispositivo dedicado</p>
-            <p>Use um tablet ou computador fixo para cada setor. Deixe o navegador em tela cheia e desative o protetor de tela para não perder nenhum pedido.</p>
+            <p className="font-medium text-foreground mb-1">🌐 Mesma rede local</p>
+            <p>O servidor deve estar na mesma rede local (LAN/Wi-Fi) que as impressoras. Impressão remota via internet não é suportada sem VPN.</p>
           </div>
           <div>
-            <p className="font-medium text-foreground mb-1">✏️ Renomeando impressoras</p>
-            <p>Clique no <strong className="text-foreground">ícone de lápis</strong> em qualquer impressora para alterar seu nome e emoji. A chave interna (em cinza) permanece a mesma para manter os pedidos vinculados corretamente.</p>
+            <p className="font-medium text-foreground mb-1">✏️ Renomeando setores</p>
+            <p>Clique no <strong className="text-foreground">ícone de lápis</strong> para alterar o nome, emoji, IP e porta de cada impressora. A chave interna (em cinza) permanece a mesma para manter os pedidos vinculados.</p>
           </div>
         </CardContent>
       </Card>

@@ -1,8 +1,10 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql, inArray } from "drizzle-orm";
-import { db, ordersTable, orderItemsTable, productsTable, tablesTable, waitersTable, tenantsTable, paymentsTable, dailyReportsTable } from "@workspace/db";
+import { db, ordersTable, orderItemsTable, productsTable, tablesTable, waitersTable, tenantsTable, paymentsTable, dailyReportsTable, printerConfigsTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { broadcast } from "../lib/ws";
+import { sendToPrinterSilent } from "../lib/tcp-printer";
+import { buildOrderTicket, buildFechamentoTicket } from "../lib/escpos";
 import {
   CreateOrderBody,
   ListOrdersQueryParams,
@@ -135,8 +137,58 @@ router.post("/orders", async (req, res): Promise<void> => {
   // Broadcast to WebSocket clients
   broadcast(tenant.id, { type: "order:new", order: fullOrder });
 
+  // TCP direct printing — fire and forget (don't block response)
+  printOrderByTcp(tenant.id, tenant.name, fullOrder).catch(err =>
+    console.error("[tcp-print] Error during order printing:", err)
+  );
+
   res.status(201).json(fullOrder);
 });
+
+async function printOrderByTcp(
+  tenantId: number,
+  tenantName: string,
+  order: NonNullable<Awaited<ReturnType<typeof getOrderWithItems>>>
+) {
+  const printers = await db
+    .select()
+    .from(printerConfigsTable)
+    .where(eq(printerConfigsTable.tenantId, tenantId));
+
+  const printerMap = new Map(printers.filter(p => p.ipAddress).map(p => [p.key, p]));
+  if (printerMap.size === 0) return;
+
+  // Group items by sector
+  const bySector = new Map<string, typeof order.items>();
+  for (const item of order.items) {
+    const sector = item.printSector ?? "caixa";
+    if (!bySector.has(sector)) bySector.set(sector, []);
+    bySector.get(sector)!.push(item);
+  }
+
+  for (const [sectorKey, items] of bySector) {
+    const printer = printerMap.get(sectorKey);
+    if (!printer || !printer.ipAddress) continue;
+
+    const ticket = buildOrderTicket({
+      tenantName,
+      sectorLabel: printer.label,
+      sectorEmoji: printer.emoji,
+      orderNumber: order.id,
+      tableNumber: order.tableNumber,
+      waiterName: order.waiterName,
+      customerName: order.customerName,
+      items: items.map(i => ({
+        productName: i.productName,
+        quantity: i.quantity,
+        notes: i.notes,
+      })),
+      createdAt: new Date(order.createdAt),
+    });
+
+    sendToPrinterSilent(printer.ipAddress, printer.port ?? 9100, ticket, printer.label);
+  }
+}
 
 router.get("/orders/:orderId", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
   const params = GetOrderParams.safeParse(req.params);
@@ -297,8 +349,46 @@ router.post("/caixa/fechamento/print", requireAuth, async (req: AuthenticatedReq
   if (finalizedIds.length > 0) {
     broadcast(tenantId, { type: "orders:cleared" });
   }
+
+  // Print fechamento via TCP to the "caixa" printer if configured
+  printFechamentoByTcp(tenantId, fechamento).catch(err =>
+    console.error("[tcp-print] Error printing fechamento:", err)
+  );
+
   res.json({ success: true, clearedOrders: finalizedIds.length });
 });
+
+async function printFechamentoByTcp(tenantId: number, fechamento: Record<string, unknown>) {
+  const printers = await db
+    .select()
+    .from(printerConfigsTable)
+    .where(eq(printerConfigsTable.tenantId, tenantId));
+
+  const caixaPrinter = printers.find(p => p.key === "caixa" && p.ipAddress);
+  if (!caixaPrinter || !caixaPrinter.ipAddress) return;
+
+  const [tenant] = await db.select().from(tenantsTable).where(eq(tenantsTable.id, tenantId));
+
+  const totals: Record<string, number> = {};
+  if (fechamento.totals && typeof fechamento.totals === "object") {
+    for (const [k, v] of Object.entries(fechamento.totals as Record<string, unknown>)) {
+      totals[k] = typeof v === "number" ? v : parseFloat(String(v));
+    }
+  }
+
+  const grandTotal = Object.values(totals).reduce((a, b) => a + b, 0) || Number(fechamento.grand) || 0;
+
+  const ticket = buildFechamentoTicket({
+    tenantName: tenant?.name ?? "Restaurante",
+    period: String(fechamento.period ?? "Hoje"),
+    totals,
+    grandTotal,
+    orderCount: typeof fechamento.count === "number" ? fechamento.count : 0,
+    generatedAt: new Date(),
+  });
+
+  sendToPrinterSilent(caixaPrinter.ipAddress, caixaPrinter.port ?? 9100, ticket, "Caixa");
+}
 
 router.delete("/orders/:orderId", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
   const orderId = parseInt(req.params.orderId);
