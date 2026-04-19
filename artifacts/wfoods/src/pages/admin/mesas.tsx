@@ -28,7 +28,8 @@ function authHeaders() {
 }
 
 function getMenuUrl(tenantSlug: string, tableNumber: number) {
-  return `${window.location.origin}/menu/${tenantSlug}?mesa=${tableNumber}`;
+  const base = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
+  return `${window.location.origin}${base}/menu/${tenantSlug}?table=${tableNumber}&view=1`;
 }
 
 function formatCurrency(v: number) {

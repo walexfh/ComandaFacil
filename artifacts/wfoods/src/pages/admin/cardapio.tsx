@@ -22,12 +22,28 @@ import { Switch } from "@/components/ui/switch";
 import { Plus, Edit2, Trash2, Printer } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useAuth } from "@/lib/auth";
+
+type PrinterConfig = { id: number; key: string; label: string; emoji: string; isDefault: boolean };
 
 export default function AdminCardapio() {
   const queryClient = useQueryClient();
+  const { token } = useAuth();
   const { data: categories, isLoading: isCatLoading } = useListCategories();
+  const { data: printers = [] } = useQuery<PrinterConfig[]>({
+    queryKey: ["printers"],
+    queryFn: async () => {
+      const base = import.meta.env.BASE_URL ?? "/";
+      const res = await fetch(`${base}api/printers`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return [];
+      return res.json();
+    },
+    enabled: !!token,
+  });
   const { data: products, isLoading: isProdLoading } = useListProducts({});
 
   const createCategory = useCreateCategory();
@@ -231,16 +247,18 @@ export default function AdminCardapio() {
                     </Label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { value: "cozinha", label: "🍳 Cozinha", color: "border-orange-500 bg-orange-500/10 text-orange-400" },
-                        { value: "bar", label: "🍺 Bar", color: "border-blue-500 bg-blue-500/10 text-blue-400" },
-                        { value: "caixa", label: "🧾 Caixa", color: "border-green-500 bg-green-500/10 text-green-400" },
-                        { value: "", label: "Nenhuma", color: "border-muted-foreground/30 text-muted-foreground" },
+                        ...printers.map(p => ({ value: p.key, label: `${p.emoji} ${p.label}` })),
+                        { value: "", label: "❌ Nenhuma" },
                       ].map(opt => (
                         <button
                           key={opt.value}
                           type="button"
                           onClick={() => setProdSector(opt.value)}
-                          className={`rounded-md border-2 px-2 py-2.5 text-sm font-medium transition-all text-center ${prodSector === opt.value ? opt.color : "border-muted-foreground/20 text-muted-foreground/60 hover:border-muted-foreground/40"}`}
+                          className={`rounded-md border-2 px-2 py-2.5 text-sm font-medium transition-all text-center ${
+                            prodSector === opt.value
+                              ? "border-primary bg-primary/10 text-primary"
+                              : "border-muted-foreground/20 text-muted-foreground/60 hover:border-muted-foreground/40"
+                          }`}
                         >
                           {opt.label}
                         </button>
@@ -271,16 +289,15 @@ export default function AdminCardapio() {
                       <div className="flex gap-4 mt-2 text-sm">
                         <span className="font-medium text-accent">{formatCurrency(prod.price)}</span>
                         <span className="text-muted-foreground">Cat: {categories?.find(c => c.id === prod.categoryId)?.name || 'N/A'}</span>
-                        {prod.printSector === "cozinha" && (
-                          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/30">
-                            <Printer className="w-3 h-3" /> Cozinha
-                          </span>
-                        )}
-                        {prod.printSector === "bar" && (
-                          <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/30">
-                            <Printer className="w-3 h-3" /> Bar
-                          </span>
-                        )}
+                        {prod.printSector && (() => {
+                          const p = printers.find(pr => pr.key === prod.printSector);
+                          return (
+                            <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                              <Printer className="w-3 h-3" />
+                              {p ? `${p.emoji} ${p.label}` : prod.printSector}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </div>
                     <div className="flex gap-2">

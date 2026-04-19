@@ -13,6 +13,7 @@ import masterRouter from "./master";
 import publicRouter from "./public";
 import deliveryRouter from "./delivery";
 import reportsRouter from "./reports";
+import printersRouter from "./printers";
 
 const router: IRouter = Router();
 
@@ -30,5 +31,6 @@ router.use(dashboardRouter);
 router.use(waitersRouter);
 router.use(deliveryRouter);
 router.use(reportsRouter);
+router.use(printersRouter);
 
 export default router;

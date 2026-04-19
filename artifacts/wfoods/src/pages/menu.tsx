@@ -4,7 +4,7 @@ import { formatCurrency } from "@/lib/utils";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ShoppingCart, Plus, Minus, Search } from "lucide-react";
+import { ShoppingCart, Plus, Minus, Eye } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 
@@ -18,8 +18,9 @@ interface CartItem {
 export default function PublicMenu() {
   const { tenantSlug } = useParams();
   const searchParams = new URLSearchParams(window.location.search);
-  const tableParam = searchParams.get("table");
-  
+  const tableParam = searchParams.get("table") ?? searchParams.get("mesa");
+  const viewOnly = searchParams.get("view") === "1";
+
   const { data: menu, isLoading } = useGetPublicMenu(tenantSlug!);
   const createOrder = useCreateOrder();
 
@@ -53,7 +54,7 @@ export default function PublicMenu() {
         return newQ > 0 ? { ...item, quantity: newQ } : item;
       }
       return item;
-    }));
+    }).filter(item => item.quantity > 0));
   };
 
   const cartTotal = cart.reduce((acc, item) => acc + (item.price * item.quantity), 0);
@@ -88,7 +89,15 @@ export default function PublicMenu() {
       {/* Header */}
       <header className="bg-white border-b border-[#EAE8E1] sticky top-0 z-10 px-4 py-4 flex flex-col items-center">
         <h1 className="text-2xl font-bold text-[#2A7250]">{menu.tenant.name}</h1>
-        {tableParam && <div className="text-sm text-[#8B8378] mt-1">Mesa {tableParam}</div>}
+        {tableParam && (
+          <div className="text-sm text-[#8B8378] mt-1">Mesa {tableParam}</div>
+        )}
+        {viewOnly && (
+          <div className="flex items-center gap-1.5 mt-2 text-xs font-medium text-[#8B8378] bg-[#F5F3EE] px-3 py-1 rounded-full border border-[#EAE8E1]">
+            <Eye className="w-3.5 h-3.5" />
+            Cardápio — apenas consulta
+          </div>
+        )}
       </header>
 
       {/* Menu Categories & Items */}
@@ -108,22 +117,32 @@ export default function PublicMenu() {
                       {product.description && <p className="text-[#8B8378] text-sm mt-1 leading-relaxed">{product.description}</p>}
                       <div className="font-bold text-[#E67E22] mt-3">{formatCurrency(product.price)}</div>
                     </div>
-                    <Button 
-                      onClick={() => addToCart(product)}
-                      className="bg-[#2A7250] hover:bg-[#1E523A] text-white rounded-full h-10 w-10 p-0 flex-shrink-0 shadow-md"
-                    >
-                      <Plus className="h-5 w-5" />
-                    </Button>
+                    {!viewOnly && (
+                      <Button
+                        onClick={() => addToCart(product)}
+                        className="bg-[#2A7250] hover:bg-[#1E523A] text-white rounded-full h-10 w-10 p-0 flex-shrink-0 shadow-md"
+                      >
+                        <Plus className="h-5 w-5" />
+                      </Button>
+                    )}
                   </div>
                 ))}
               </div>
             </section>
           );
         })}
+
+        {viewOnly && (
+          <div className="text-center py-6 text-[#8B8378] text-sm">
+            <Eye className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            Este cardápio é apenas para consulta.<br />
+            Chame um garçom para fazer seu pedido.
+          </div>
+        )}
       </main>
 
-      {/* Floating Cart Button */}
-      {cart.length > 0 && (
+      {/* Floating Cart Button — only when not view-only */}
+      {!viewOnly && cart.length > 0 && (
         <div className="fixed bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-[#FDFDF9] via-[#FDFDF9] to-transparent z-20">
           <Dialog open={isCartOpen} onOpenChange={setIsCartOpen}>
             <DialogTrigger asChild>
@@ -167,8 +186,8 @@ export default function PublicMenu() {
                 </div>
                 <div className="space-y-2">
                   <label className="text-sm font-bold text-[#8B8378]">Seu Nome</label>
-                  <Input 
-                    placeholder="Como devemos te chamar?" 
+                  <Input
+                    placeholder="Como devemos te chamar?"
                     value={customerName}
                     onChange={e => setCustomerName(e.target.value)}
                     className="border-[#EAE8E1] bg-[#FDFDF9] h-12 text-lg"
@@ -176,7 +195,7 @@ export default function PublicMenu() {
                 </div>
               </div>
               <DialogFooter className="sm:justify-start pt-2">
-                <Button 
+                <Button
                   className="w-full h-14 text-lg font-bold bg-[#2A7250] hover:bg-[#1E523A] text-white rounded-xl"
                   onClick={handleCheckout}
                   disabled={createOrder.isPending}
