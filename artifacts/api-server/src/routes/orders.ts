@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq, and, sql, inArray } from "drizzle-orm";
-import { db, ordersTable, orderItemsTable, productsTable, tablesTable, waitersTable, tenantsTable, paymentsTable } from "@workspace/db";
+import { db, ordersTable, orderItemsTable, productsTable, tablesTable, waitersTable, tenantsTable, paymentsTable, dailyReportsTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { broadcast } from "../lib/ws";
 import {
@@ -228,11 +228,62 @@ router.post("/caixa/fechamento/print", requireAuth, async (req: AuthenticatedReq
     return;
   }
 
-  // Delete all finalized orders and their associated payments/items
+  const tenantId = req.tenantId!;
+
+  // Save daily report BEFORE deleting any data
+  const today = new Date().toISOString().slice(0, 10);
+  const revenueByMethod: Record<string, number> = {};
+  let totalRevenue = 0;
+
+  if (fechamento.totals && typeof fechamento.totals === "object") {
+    for (const [method, val] of Object.entries(fechamento.totals)) {
+      const amount = typeof val === "number" ? val : parseFloat(String(val));
+      revenueByMethod[method] = amount;
+      totalRevenue += amount;
+    }
+  } else if (typeof fechamento.grand === "number") {
+    totalRevenue = fechamento.grand;
+  }
+
+  // Capture top products from current order_items before delete
+  const items = await db
+    .select({
+      productId: orderItemsTable.productId,
+      productName: orderItemsTable.productName,
+      quantity: orderItemsTable.quantity,
+      unitPrice: orderItemsTable.unitPrice,
+    })
+    .from(orderItemsTable)
+    .innerJoin(ordersTable, eq(orderItemsTable.orderId, ordersTable.id))
+    .where(and(eq(ordersTable.tenantId, tenantId), eq(ordersTable.status, "finalizado")));
+
+  const productMap = new Map<number, { productId: number; productName: string; totalSold: number; totalRevenue: number }>();
+  for (const item of items) {
+    const existing = productMap.get(item.productId) ?? { productId: item.productId, productName: item.productName, totalSold: 0, totalRevenue: 0 };
+    existing.totalSold += item.quantity;
+    existing.totalRevenue += parseFloat(item.unitPrice as unknown as string) * item.quantity;
+    productMap.set(item.productId, existing);
+  }
+  const topProducts = Array.from(productMap.values()).sort((a, b) => b.totalSold - a.totalSold).slice(0, 20);
+
+  const finalizedOrdersCount = typeof fechamento.count === "number" ? fechamento.count : 0;
+
+  await db.insert(dailyReportsTable).values({
+    tenantId,
+    date: today,
+    periodLabel: fechamento.period ?? "Hoje",
+    totalRevenue: totalRevenue.toFixed(2),
+    totalOrders: finalizedOrdersCount,
+    revenueByMethod,
+    topProducts,
+    serviceFeeTotal: "0",
+  });
+
+  // Now delete all finalized orders and their associated payments/items
   const finalizedOrders = await db
     .select({ id: ordersTable.id })
     .from(ordersTable)
-    .where(and(eq(ordersTable.tenantId, req.tenantId!), eq(ordersTable.status, "finalizado")));
+    .where(and(eq(ordersTable.tenantId, tenantId), eq(ordersTable.status, "finalizado")));
 
   const finalizedIds = finalizedOrders.map(o => o.id);
 
@@ -242,9 +293,9 @@ router.post("/caixa/fechamento/print", requireAuth, async (req: AuthenticatedReq
     await db.delete(ordersTable).where(inArray(ordersTable.id, finalizedIds));
   }
 
-  broadcast(req.tenantId!, { type: "caixa:fechamento", fechamento });
+  broadcast(tenantId, { type: "caixa:fechamento", fechamento });
   if (finalizedIds.length > 0) {
-    broadcast(req.tenantId!, { type: "orders:cleared" });
+    broadcast(tenantId, { type: "orders:cleared" });
   }
   res.json({ success: true, clearedOrders: finalizedIds.length });
 });
