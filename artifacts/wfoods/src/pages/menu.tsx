@@ -279,7 +279,9 @@ export default function PublicMenu() {
         {/* Category quick-nav dots */}
         {menu.categories.length > 1 && (
           <nav className="flex gap-1.5 mt-3 flex-wrap justify-center">
-            {menu.categories.map(cat => {
+            {[...menu.categories]
+              .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+              .map(cat => {
               const prods = menu.products.filter(p => p.categoryId === cat.id && p.available);
               if (!prods.length) return null;
               return (
@@ -299,28 +301,31 @@ export default function PublicMenu() {
 
       {/* Menu body */}
       <main className="relative z-10 max-w-2xl mx-auto p-4 space-y-4 mt-4">
-        {menu.categories.map((category, idx) => {
-          const categoryProducts = menu.products.filter(p => p.categoryId === category.id && p.available);
-          if (!categoryProducts.length) return null;
+        {[...menu.categories]
+          .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+          .map((category) => {
+            const categoryProducts = [...menu.products.filter(p => p.categoryId === category.id && p.available)]
+              .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+            if (!categoryProducts.length) return null;
 
-          return (
-            <div key={category.id} id={`cat-${category.id}`} className="scroll-mt-40">
-              <CategorySection
-                category={category}
-                products={categoryProducts}
-                onAdd={addToCart}
-                viewOnly={viewOnly}
-                defaultOpen={idx === 0}
-              />
-            </div>
-          );
-        })}
+            return (
+              <div key={category.id} id={`cat-${category.id}`} className="scroll-mt-40">
+                <CategorySection
+                  category={category}
+                  products={categoryProducts}
+                  onAdd={addToCart}
+                  viewOnly={viewOnly}
+                  defaultOpen={false}
+                />
+              </div>
+            );
+          })}
 
         {/* Uncategorized */}
         {(() => {
-          const uncatProducts = menu.products.filter(
+          const uncatProducts = [...menu.products.filter(
             p => p.available && (!p.categoryId || !menu.categories.find(c => c.id === p.categoryId))
-          );
+          )].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
           if (!uncatProducts.length) return null;
           return (
             <div id="cat-outros" className="scroll-mt-40">
