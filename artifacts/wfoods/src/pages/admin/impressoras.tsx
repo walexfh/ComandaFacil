@@ -5,11 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Printer, Info, Pencil, X, Check, Wifi, WifiOff, FlaskConical, Loader2
+  Printer, Info, Pencil, X, Check, Wifi, WifiOff, FlaskConical, Loader2,
+  Download, Terminal, AlertTriangle
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth";
 
 type PrinterConfig = {
   id: number;
@@ -73,8 +75,26 @@ function usePrinters() {
 }
 
 export default function AdminImpressoras() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { data: printers = [], isLoading } = usePrinters();
+
+  const downloadBridgeConfig = () => {
+    const serverUrl = window.location.origin.replace(/\/$/, "");
+    const cfg = {
+      serverUrl,
+      tenantSlug: user?.tenantSlug ?? "",
+      email: "",
+      password: "",
+      _nota: "Preencha email e password com as credenciais de admin e salve como config.json",
+    };
+    const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "config.json";
+    a.click();
+    toast.success("config.json baixado! Preencha email e password antes de usar.");
+  };
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editLabel, setEditLabel] = useState("");
@@ -154,18 +174,82 @@ export default function AdminImpressoras() {
         </p>
       </div>
 
-      <Card className="mb-6 border-primary/20 bg-primary/5">
+      {/* Warning about cloud architecture */}
+      <Card className="mb-4 border-amber-500/30 bg-amber-500/5">
         <CardContent className="p-4 flex gap-3">
-          <Info className="w-5 h-5 text-primary mt-0.5 flex-shrink-0" />
+          <AlertTriangle className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
           <div className="space-y-1 text-sm">
-            <p className="font-semibold text-foreground">Como funciona a impressão direta</p>
-            <ol className="list-decimal list-inside space-y-1 text-muted-foreground">
-              <li>Configure o <strong className="text-foreground">setor de impressão</strong> em cada produto (Cardápio → editar produto)</li>
-              <li>Informe o <strong className="text-foreground">IP de rede</strong> de cada impressora térmica (ex: 192.168.0.120) e a porta (padrão: 9100)</li>
-              <li>Quando um garçom fizer um pedido, o servidor envia o cupom <strong className="text-foreground">diretamente via TCP</strong> — sem navegador, sem clique manual</li>
-              <li>Use o botão <strong className="text-foreground">Testar</strong> para verificar a conexão com a impressora</li>
-            </ol>
+            <p className="font-semibold text-foreground">Impressoras na rede local precisam do Bridge</p>
+            <p className="text-muted-foreground">
+              O servidor roda na nuvem e <strong className="text-foreground">não consegue alcançar</strong> impressoras
+              com IP local (192.168.x.x) diretamente. Para isso, você precisa rodar o <strong className="text-foreground">WFoods Printer Bridge</strong> —
+              um pequeno programa que fica no computador do restaurante, recebe os pedidos via internet e
+              envia para as impressoras da rede local automaticamente.
+            </p>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* Bridge setup card */}
+      <Card className="mb-6 border-primary/20 bg-primary/5">
+        <CardHeader className="p-5 pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Terminal className="w-4 h-4" />
+            Como configurar o Bridge de Impressão Local
+          </CardTitle>
+          <CardDescription>
+            Execute estes passos uma única vez em qualquer computador da rede do restaurante (Windows, Mac ou Linux)
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-5 pt-0 space-y-4 text-sm">
+          <div className="grid md:grid-cols-4 gap-3">
+            {[
+              { n: "1", title: "Instale o Node.js", desc: "Baixe e instale o Node.js (versão 18+) em nodejs.org" },
+              { n: "2", title: "Baixe o Bridge", desc: "Clique em 'Baixar Bridge' e salve a pasta tools/printer-bridge do projeto" },
+              { n: "3", title: "Configure", desc: "Clique em 'Baixar config.json', preencha seu email e senha de admin, salve na pasta do bridge" },
+              { n: "4", title: "Execute", desc: "No terminal, na pasta do bridge: npm install && node bridge.js" },
+            ].map(s => (
+              <div key={s.n} className="flex gap-3">
+                <div className="w-7 h-7 rounded-full bg-primary/20 text-primary font-bold text-sm flex items-center justify-center flex-shrink-0">
+                  {s.n}
+                </div>
+                <div>
+                  <p className="font-semibold text-foreground">{s.title}</p>
+                  <p className="text-muted-foreground text-xs mt-0.5">{s.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-muted/60 rounded-lg p-3 font-mono text-xs text-muted-foreground space-y-1">
+            <p className="text-foreground font-semibold mb-2">Terminal (dentro da pasta printer-bridge):</p>
+            <p><span className="text-green-500">$</span> npm install</p>
+            <p><span className="text-green-500">$</span> node bridge.js</p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" className="gap-2" onClick={downloadBridgeConfig}>
+              <Download className="w-3.5 h-3.5" />
+              Baixar config.json
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-2"
+              onClick={() => {
+                const url = "https://nodejs.org/en/download";
+                window.open(url, "_blank");
+              }}
+            >
+              <Info className="w-3.5 h-3.5" />
+              Baixar Node.js
+            </Button>
+          </div>
+
+          <p className="text-xs text-muted-foreground">
+            💡 Após iniciar, o bridge ficará rodando em segundo plano e imprimirá automaticamente cada pedido nas impressoras configuradas abaixo.
+            Configure os IPs antes de iniciar o bridge.
+          </p>
         </CardContent>
       </Card>
 
@@ -340,25 +424,25 @@ export default function AdminImpressoras() {
 
       <Card className="mt-6">
         <CardHeader className="p-5 pb-3">
-          <CardTitle className="text-base">Configuração de rede</CardTitle>
-          <CardDescription>Como encontrar o IP da impressora e configurar a rede local</CardDescription>
+          <CardTitle className="text-base">Dicas de configuração</CardTitle>
+          <CardDescription>Como encontrar o IP da impressora e configurar a rede</CardDescription>
         </CardHeader>
         <CardContent className="p-5 pt-0 grid md:grid-cols-2 gap-4 text-sm text-muted-foreground">
           <div>
             <p className="font-medium text-foreground mb-1">🔎 Encontrando o IP da impressora</p>
-            <p>Acesse o menu da impressora e imprima uma página de configuração de rede — o IP fixo estará listado. Alternativamente, configure um IP fixo no roteador pelo MAC address da impressora.</p>
+            <p>Acesse o menu da impressora e imprima uma página de configuração de rede — o IP estará listado. Recomendamos configurar um <strong className="text-foreground">IP fixo</strong> no roteador pelo MAC address da impressora para evitar mudanças.</p>
           </div>
           <div>
-            <p className="font-medium text-foreground mb-1">📡 Porta padrão (9100)</p>
-            <p>A maioria das impressoras térmicas de rede (Epson, Bixolon, Daruma, Elgin) usa a porta 9100 para impressão RAW. Verifique o manual se a conexão falhar.</p>
+            <p className="font-medium text-foreground mb-1">📡 Porta padrão 9100</p>
+            <p>A maioria das impressoras térmicas de rede (Epson TM, Bixolon, Daruma, Elgin) usa a porta <strong className="text-foreground">9100</strong> para impressão RAW/ESC-POS. Consulte o manual se a conexão falhar.</p>
           </div>
           <div>
-            <p className="font-medium text-foreground mb-1">🌐 Mesma rede local</p>
-            <p>O servidor deve estar na mesma rede local (LAN/Wi-Fi) que as impressoras. Impressão remota via internet não é suportada sem VPN.</p>
+            <p className="font-medium text-foreground mb-1">💻 Onde rodar o Bridge</p>
+            <p>Qualquer computador, Raspberry Pi ou servidor Linux conectado à mesma rede Wi-Fi/LAN das impressoras. Pode rodar como serviço em segundo plano 24h.</p>
           </div>
           <div>
             <p className="font-medium text-foreground mb-1">✏️ Renomeando setores</p>
-            <p>Clique no <strong className="text-foreground">ícone de lápis</strong> para alterar o nome, emoji, IP e porta de cada impressora. A chave interna (em cinza) permanece a mesma para manter os pedidos vinculados.</p>
+            <p>Clique no <strong className="text-foreground">ícone de lápis</strong> para alterar nome, emoji, IP e porta. A chave interna (em cinza) permanece a mesma — é ela que vincula os produtos ao setor.</p>
           </div>
         </CardContent>
       </Card>

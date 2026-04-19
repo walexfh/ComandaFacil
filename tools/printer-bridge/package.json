@@ -1,0 +1,12 @@
+{
+  "name": "wfoods-printer-bridge",
+  "version": "1.0.0",
+  "description": "WFoods ComandaFácil – Local Printer Bridge",
+  "main": "bridge.js",
+  "scripts": {
+    "start": "node bridge.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

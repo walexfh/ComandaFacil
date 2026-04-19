@@ -1,0 +1,7 @@
+{
+  "_comentario": "Copie este arquivo para config.json e preencha com seus dados",
+  "serverUrl": "https://SEU-APP.replit.app",
+  "tenantSlug": "meu-restaurante",
+  "email": "admin@meurestaurante.com",
+  "password": "suasenha"
+}
