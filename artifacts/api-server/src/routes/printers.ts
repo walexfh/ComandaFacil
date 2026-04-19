@@ -9,6 +9,8 @@ const DEFAULT_SECTORS = [
   { key: "cozinha", label: "Cozinha", emoji: "🍳" },
   { key: "bar", label: "Bar", emoji: "🍺" },
   { key: "caixa", label: "Caixa", emoji: "🧾" },
+  { key: "saladas", label: "Saladas", emoji: "🥗" },
+  { key: "porcoes", label: "Porções", emoji: "🍟" },
 ];
 
 router.get("/printers", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
@@ -19,9 +21,12 @@ router.get("/printers", requireAuth, async (req: AuthenticatedRequest, res): Pro
     .from(printerConfigsTable)
     .where(eq(printerConfigsTable.tenantId, tenantId));
 
-  if (configs.length === 0) {
+  const existingKeys = new Set(configs.map(c => c.key));
+  const missingSectors = DEFAULT_SECTORS.filter(s => !existingKeys.has(s.key));
+
+  if (missingSectors.length > 0) {
     await db.insert(printerConfigsTable).values(
-      DEFAULT_SECTORS.map(s => ({
+      missingSectors.map(s => ({
         tenantId,
         key: s.key,
         label: s.label,

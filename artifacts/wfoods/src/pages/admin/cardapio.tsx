@@ -24,17 +24,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useQueryClient, useQuery } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { useAuth } from "@/lib/auth";
 
 type PrinterConfig = { id: number; key: string; label: string; emoji: string; isDefault: boolean };
 
 export default function AdminCardapio() {
   const queryClient = useQueryClient();
-  const { token } = useAuth();
   const { data: categories, isLoading: isCatLoading } = useListCategories();
   const { data: printers = [] } = useQuery<PrinterConfig[]>({
     queryKey: ["printers"],
     queryFn: async () => {
+      const token = localStorage.getItem("wfoods_token");
       const base = import.meta.env.BASE_URL ?? "/";
       const res = await fetch(`${base}api/printers`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -42,7 +41,6 @@ export default function AdminCardapio() {
       if (!res.ok) return [];
       return res.json();
     },
-    enabled: !!token,
   });
   const { data: products, isLoading: isProdLoading } = useListProducts({});
 

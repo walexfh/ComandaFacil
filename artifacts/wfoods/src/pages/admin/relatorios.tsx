@@ -3,7 +3,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
-import { useAuth } from "@/lib/auth";
 import { format, startOfWeek, endOfWeek, parseISO, isSameDay } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useState, useMemo } from "react";
@@ -34,10 +33,10 @@ const METHOD_LABELS: Record<string, { label: string; icon: React.ComponentType<{
 type View = "diario" | "semanal" | "mensal";
 
 function useDailyReports() {
-  const { token } = useAuth();
   return useQuery<DailyReport[]>({
     queryKey: ["daily-reports"],
     queryFn: async () => {
+      const token = localStorage.getItem("wfoods_token");
       const base = import.meta.env.BASE_URL ?? "/";
       const res = await fetch(`${base}api/reports/daily?days=365`, {
         headers: { Authorization: `Bearer ${token}` },
