@@ -49,6 +49,7 @@ type Tenant = {
   name: string;
   logoUrl?: string | null;
   menuWatermark?: string | null;
+  logoSize?: string | null;
 };
 
 type Menu = {
@@ -262,18 +263,24 @@ export default function PublicMenu() {
 
       {/* Header */}
       <header className="relative z-10 bg-white/80 backdrop-blur-md border-b border-[#EAE8E1] sticky top-0 px-4 py-4 flex flex-col items-center shadow-sm">
-        {logoUrl && (
-          <img src={logoUrl} alt={menu.tenant.name} className="h-10 object-contain mb-2" />
+        {logoUrl ? (
+          <img
+            src={logoUrl}
+            alt={menu.tenant.name}
+            className={`object-contain ${{
+              sm: "h-8",
+              md: "h-14",
+              lg: "h-20",
+              xl: "h-28",
+            }[menu.tenant.logoSize ?? "md"] ?? "h-14"}`}
+          />
+        ) : (
+          <h1 className="text-2xl font-extrabold text-[#1A1A1A] tracking-tight">
+            {menu.tenant.menuWatermark || menu.tenant.name}
+          </h1>
         )}
-        <h1 className="text-2xl font-extrabold text-[#1A1A1A] tracking-tight">{menu.tenant.name}</h1>
         {tableParam && (
           <div className="text-sm text-[#8B8378] mt-0.5 font-medium">Mesa {tableParam}</div>
-        )}
-        {viewOnly && (
-          <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold text-[#8B8378] bg-[#F5F3EE] px-3 py-1 rounded-full border border-[#EAE8E1]">
-            <Eye className="w-3.5 h-3.5" />
-            Cardápio — apenas consulta
-          </div>
         )}
 
         {/* Category quick-nav dots */}
@@ -341,9 +348,7 @@ export default function PublicMenu() {
         })()}
 
         {viewOnly && (
-          <div className="text-center py-6 text-[#8B8378] text-sm">
-            <Eye className="w-8 h-8 mx-auto mb-2 opacity-40" />
-            Este cardápio é apenas para consulta.<br />
+          <div className="text-center py-6 text-[#8B8378] text-sm font-medium">
             Chame um garçom para fazer seu pedido.
           </div>
         )}

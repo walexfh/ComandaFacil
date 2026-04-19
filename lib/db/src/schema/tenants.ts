@@ -19,6 +19,7 @@ export const tenantsTable = pgTable("tenants", {
   blockReason: text("block_reason"),
   logoUrl: text("logo_url"),
   menuWatermark: text("menu_watermark"),
+  logoSize: text("logo_size").default("md"),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

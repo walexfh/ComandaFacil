@@ -160,13 +160,18 @@ router.patch("/tenants/:tenantId", requireAuth, async (req: AuthenticatedRequest
 router.get("/branding", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
   const [tenant] = await db.select().from(tenantsTable).where(eq(tenantsTable.id, req.tenantId!));
   if (!tenant) { res.status(404).json({ error: "Not found" }); return; }
-  res.json({ logoUrl: tenant.logoUrl ?? null, menuWatermark: tenant.menuWatermark ?? tenant.name });
+  res.json({
+    logoUrl: tenant.logoUrl ?? null,
+    menuWatermark: tenant.menuWatermark ?? tenant.name,
+    logoSize: tenant.logoSize ?? "md",
+  });
 });
 
 router.put("/branding", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
   const body = z.object({
     logoUrl: z.string().nullable().optional(),
     menuWatermark: z.string().optional(),
+    logoSize: z.enum(["sm", "md", "lg", "xl"]).optional(),
   }).safeParse(req.body);
 
   if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
@@ -174,9 +179,14 @@ router.put("/branding", requireAuth, async (req: AuthenticatedRequest, res): Pro
   const updateData: Record<string, unknown> = { updatedAt: new Date() };
   if (body.data.logoUrl !== undefined) updateData.logoUrl = body.data.logoUrl;
   if (body.data.menuWatermark !== undefined) updateData.menuWatermark = body.data.menuWatermark;
+  if (body.data.logoSize !== undefined) updateData.logoSize = body.data.logoSize;
 
   const [tenant] = await db.update(tenantsTable).set(updateData).where(eq(tenantsTable.id, req.tenantId!)).returning();
-  res.json({ logoUrl: tenant.logoUrl ?? null, menuWatermark: tenant.menuWatermark ?? tenant.name });
+  res.json({
+    logoUrl: tenant.logoUrl ?? null,
+    menuWatermark: tenant.menuWatermark ?? tenant.name,
+    logoSize: tenant.logoSize ?? "md",
+  });
 });
 
 export default router;

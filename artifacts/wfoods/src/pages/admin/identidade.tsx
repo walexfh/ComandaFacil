@@ -17,7 +17,15 @@ function getToken() {
   return localStorage.getItem("wfoods_token");
 }
 
-type Branding = { logoUrl: string | null; menuWatermark: string };
+type LogoSize = "sm" | "md" | "lg" | "xl";
+type Branding = { logoUrl: string | null; menuWatermark: string; logoSize: LogoSize };
+
+const LOGO_SIZES: { value: LogoSize; label: string; h: string; desc: string }[] = [
+  { value: "sm", label: "P",  h: "h-8",  desc: "Pequeno (32px)" },
+  { value: "md", label: "M",  h: "h-14", desc: "Médio (56px)" },
+  { value: "lg", label: "G",  h: "h-20", desc: "Grande (80px)" },
+  { value: "xl", label: "GG", h: "h-28", desc: "Extra Grande (112px)" },
+];
 
 function useBranding() {
   return useQuery<Branding>({
@@ -40,6 +48,7 @@ export default function AdminIdentidade() {
 
   const [logoPath, setLogoPath] = useState<string | null>(null);
   const [watermark, setWatermark] = useState("");
+  const [logoSize, setLogoSize] = useState<LogoSize>("md");
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -47,6 +56,7 @@ export default function AdminIdentidade() {
     if (branding) {
       setLogoPath(branding.logoUrl ?? null);
       setWatermark(branding.menuWatermark ?? user?.tenantSlug ?? "");
+      setLogoSize(branding.logoSize ?? "md");
     }
   }, [branding, user]);
 
@@ -60,7 +70,7 @@ export default function AdminIdentidade() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${getToken()}`,
         },
-        body: JSON.stringify({ logoUrl: logoPath, menuWatermark: watermark }),
+        body: JSON.stringify({ logoUrl: logoPath, menuWatermark: watermark, logoSize }),
       });
       if (!res.ok) {
         const e = await res.json().catch(() => ({}));
@@ -116,10 +126,11 @@ export default function AdminIdentidade() {
           <CardHeader className="p-5 pb-3">
             <CardTitle className="text-base">Logo do Restaurante</CardTitle>
             <CardDescription>
-              Aparece como marca d'água no fundo do cardápio digital. Recomendado: PNG com fundo transparente.
+              Substitui o nome do estabelecimento no topo do cardápio digital. Recomendado: PNG com fundo transparente.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-5 pt-0 space-y-4">
+            {/* Upload area */}
             {logoDisplayUrl ? (
               <div className="relative inline-block">
                 <img
@@ -145,21 +156,10 @@ export default function AdminIdentidade() {
               </div>
             )}
 
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleLogoFile}
-            />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleLogoFile} />
 
             <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="flex-1 gap-2"
-                onClick={() => fileRef.current?.click()}
-                disabled={isUploading}
-              >
+              <Button variant="outline" className="flex-1 gap-2" onClick={() => fileRef.current?.click()} disabled={isUploading}>
                 <Upload className="w-4 h-4" />
                 {isUploading ? "Enviando..." : logoDisplayUrl ? "Trocar Logo" : "Carregar Logo"}
               </Button>
@@ -169,6 +169,48 @@ export default function AdminIdentidade() {
                 </Button>
               )}
             </div>
+
+            {/* Size selector — only when logo is loaded */}
+            {logoDisplayUrl && (
+              <div className="space-y-2 pt-1">
+                <Label className="text-sm font-semibold">Tamanho no cardápio</Label>
+                <div className="grid grid-cols-4 gap-2">
+                  {LOGO_SIZES.map(s => (
+                    <button
+                      key={s.value}
+                      onClick={() => setLogoSize(s.value)}
+                      className={`flex flex-col items-center gap-1.5 p-2 rounded-lg border-2 transition-all text-xs font-bold ${
+                        logoSize === s.value
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border hover:border-muted-foreground/50 text-muted-foreground"
+                      }`}
+                    >
+                      <span className="text-base leading-none">{s.label}</span>
+                      <span className="font-normal opacity-70" style={{ fontSize: "10px" }}>{s.desc.split(" ")[0]}</span>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Header preview with chosen size */}
+                <div className="rounded-xl border border-border bg-white/80 overflow-hidden mt-1">
+                  <div className="px-4 py-3 flex flex-col items-center gap-1 bg-white border-b border-border/50">
+                    <p className="text-[10px] text-muted-foreground/50 mb-1 self-start">Prévia do cabeçalho</p>
+                    <img
+                      src={logoDisplayUrl}
+                      alt="preview"
+                      className={`object-contain transition-all ${
+                        { sm: "h-8", md: "h-14", lg: "h-20", xl: "h-28" }[logoSize]
+                      }`}
+                    />
+                  </div>
+                  <div className="px-4 py-2 flex gap-1.5 flex-wrap justify-center bg-muted/20">
+                    {["Lanches", "Bebidas", "Sobremesas"].map(c => (
+                      <span key={c} className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white bg-[#E67E22]">{c}</span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 
