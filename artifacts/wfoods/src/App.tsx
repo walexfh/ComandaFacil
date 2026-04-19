@@ -18,6 +18,7 @@ import AdminGarcons from "@/pages/admin/garcons";
 import AdminCaixa from "@/pages/admin/caixa";
 import AdminRelatorios from "@/pages/admin/relatorios";
 import AdminImpressoras from "@/pages/admin/impressoras";
+import AdminIdentidade from "@/pages/admin/identidade";
 import AdminDelivery from "@/pages/admin/delivery";
 import PrintStation from "@/pages/print-station";
 import GarcomMesas from "@/pages/garcom/index";
@@ -51,6 +52,7 @@ function Router() {
       <Route path="/admin/caixa" component={AdminCaixa} />
       <Route path="/admin/relatorios" component={AdminRelatorios} />
       <Route path="/admin/impressoras" component={AdminImpressoras} />
+      <Route path="/admin/identidade" component={AdminIdentidade} />
       <Route path="/admin/delivery" component={AdminDelivery} />
       <Route path="/print-station" component={PrintStation} />
       <Route path="/garcom" component={GarcomMesas} />

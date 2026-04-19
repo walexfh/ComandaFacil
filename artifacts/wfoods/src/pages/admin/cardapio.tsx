@@ -19,11 +19,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Edit2, Trash2, Printer } from "lucide-react";
-import { useState } from "react";
+import { Plus, Edit2, Trash2, Printer, Palette, Upload, X, Check } from "lucide-react";
+import { useState, useRef } from "react";
 import { toast } from "sonner";
-import { useQueryClient, useQuery } from "@tanstack/react-query";
+import { useQueryClient, useQuery, useMutation } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useImageUpload, objectPathToUrl } from "@/hooks/use-image-upload";
 
 type PrinterConfig = { id: number; key: string; label: string; emoji: string; isDefault: boolean };
 
@@ -52,11 +53,74 @@ export default function AdminCardapio() {
   const updateProduct = useUpdateProduct();
   const deleteProduct = useDeleteProduct();
 
+  const { upload, isUploading } = useImageUpload();
+  const coverFileRef = useRef<HTMLInputElement>(null);
+
   const [activeTab, setActiveTab] = useState("produtos");
   
   // Category state
   const [catName, setCatName] = useState("");
   const [editingCatId, setEditingCatId] = useState<number | null>(null);
+
+  // Category visual editor state
+  const [visualCatId, setVisualCatId] = useState<number | null>(null);
+  const [visualColor, setVisualColor] = useState("#E67E22");
+  const [visualCover, setVisualCover] = useState<string | null>(null);
+  const [coverPreview, setCoverPreview] = useState<string | null>(null);
+
+  const PRESET_COLORS = [
+    "#E74C3C", "#E67E22", "#F39C12", "#27AE60", "#16A085",
+    "#2980B9", "#8E44AD", "#E91E63", "#795548", "#607D8B",
+    "#D81B60", "#00897B", "#F4511E", "#039BE5", "#7CB342",
+  ];
+
+  const visualMutation = useMutation({
+    mutationFn: async ({ id, color, coverImage }: { id: number; color: string; coverImage: string | null }) => {
+      const token = localStorage.getItem("wfoods_token");
+      const base = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
+      const res = await fetch(`${base}/api/categories/${id}/visual`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ color, coverImage }),
+      });
+      if (!res.ok) {
+        const e = await res.json().catch(() => ({}));
+        throw new Error(e.error ?? "Erro ao salvar visual");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: getListCategoriesQueryKey() });
+      toast.success("Visual da categoria salvo!");
+      setVisualCatId(null);
+      setCoverPreview(null);
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const openVisual = (cat: any) => {
+    setVisualCatId(cat.id);
+    setVisualColor(cat.color ?? "#E67E22");
+    setVisualCover(cat.coverImage ?? null);
+    setCoverPreview(null);
+  };
+
+  const handleCoverFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => setCoverPreview(ev.target?.result as string);
+    reader.readAsDataURL(file);
+    const path = await upload(file);
+    if (path) { setVisualCover(path); setCoverPreview(null); }
+    else setCoverPreview(null);
+    e.target.value = "";
+  };
+
+  const saveVisual = () => {
+    if (!visualCatId) return;
+    visualMutation.mutate({ id: visualCatId, color: visualColor, coverImage: visualCover });
+  };
   
   // Product state
   const [isProdDialogOpen, setIsProdDialogOpen] = useState(false);
@@ -358,26 +422,42 @@ export default function AdminCardapio() {
             </CardContent>
           </Card>
 
+          {/* Hidden file input for cover image */}
+          <input ref={coverFileRef} type="file" accept="image/*" className="hidden" onChange={handleCoverFile} />
+
           {isCatLoading ? <div>Carregando...</div> : (
-            <div className="grid gap-2">
-              {categories?.map((cat) => (
-                <Card key={cat.id}>
-                  <CardContent className="p-4 flex justify-between items-center">
-                    <span className="font-medium text-lg">{cat.name}</span>
-                    <div className="flex gap-2">
-                      <Button variant="ghost" size="icon" onClick={() => {
-                        setEditingCatId(cat.id);
-                        setCatName(cat.name);
-                      }}>
-                        <Edit2 className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10 hover:text-destructive/90" onClick={() => handleDeleteCategory(cat.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+            <div className="grid gap-3">
+              {categories?.map((cat: any) => {
+                const catColor = cat.color ?? "#E67E22";
+                const coverUrl = objectPathToUrl(cat.coverImage);
+                return (
+                  <Card key={cat.id} className="overflow-hidden">
+                    {/* Color accent strip */}
+                    <div className="h-1.5 w-full" style={{ background: catColor }} />
+                    <CardContent className="p-4 flex justify-between items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {coverUrl ? (
+                          <img src={coverUrl} alt="" className="w-10 h-10 rounded-md object-cover flex-shrink-0 border border-border" />
+                        ) : (
+                          <div className="w-10 h-10 rounded-md flex-shrink-0 border border-border" style={{ background: `${catColor}22` }} />
+                        )}
+                        <span className="font-semibold text-base truncate">{cat.name}</span>
+                      </div>
+                      <div className="flex gap-1 flex-shrink-0">
+                        <Button variant="ghost" size="icon" title="Aparência" onClick={() => openVisual(cat)}>
+                          <Palette className="w-4 h-4 text-muted-foreground" />
+                        </Button>
+                        <Button variant="ghost" size="icon" onClick={() => { setEditingCatId(cat.id); setCatName(cat.name); }}>
+                          <Edit2 className="w-4 h-4" />
+                        </Button>
+                        <Button variant="ghost" size="icon" className="text-destructive hover:bg-destructive/10 hover:text-destructive/90" onClick={() => handleDeleteCategory(cat.id)}>
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
               {(!categories || categories.length === 0) && (
                 <div className="text-center py-12 text-muted-foreground border rounded-lg">
                   Nenhuma categoria cadastrada.
@@ -385,6 +465,81 @@ export default function AdminCardapio() {
               )}
             </div>
           )}
+
+          {/* Visual Editor Dialog */}
+          <Dialog open={visualCatId !== null} onOpenChange={open => { if (!open) { setVisualCatId(null); setCoverPreview(null); } }}>
+            <DialogContent className="sm:max-w-sm">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <Palette className="w-5 h-5" /> Aparência da Categoria
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-5 py-2">
+                {/* Color picker */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold">Cor da Categoria</Label>
+                  <div className="flex flex-wrap gap-2">
+                    {PRESET_COLORS.map(c => (
+                      <button
+                        key={c}
+                        className="w-8 h-8 rounded-full border-2 transition-transform hover:scale-110 active:scale-95 flex items-center justify-center"
+                        style={{
+                          background: c,
+                          borderColor: visualColor === c ? "#fff" : "transparent",
+                          boxShadow: visualColor === c ? `0 0 0 2px ${c}` : "none",
+                        }}
+                        onClick={() => setVisualColor(c)}
+                      >
+                        {visualColor === c && <Check className="w-3.5 h-3.5 text-white drop-shadow" />}
+                      </button>
+                    ))}
+                  </div>
+                  {/* Preview bar */}
+                  <div className="h-8 rounded-lg transition-all" style={{ background: `linear-gradient(135deg, ${visualColor}, ${visualColor}bb)` }} />
+                </div>
+
+                {/* Cover image */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-semibold">Foto de Capa (opcional)</Label>
+                  {(coverPreview ?? objectPathToUrl(visualCover)) ? (
+                    <div className="relative inline-block">
+                      <img
+                        src={coverPreview ?? objectPathToUrl(visualCover)!}
+                        alt="cover"
+                        className="h-24 w-full object-cover rounded-lg border border-border"
+                      />
+                      <button
+                        onClick={() => { setVisualCover(null); setCoverPreview(null); }}
+                        className="absolute -top-2 -right-2 bg-destructive text-white rounded-full w-6 h-6 flex items-center justify-center text-xs shadow"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className="border-2 border-dashed border-muted-foreground/30 rounded-lg p-6 text-center cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-colors"
+                      onClick={() => coverFileRef.current?.click()}
+                    >
+                      <Upload className="w-6 h-6 mx-auto mb-1.5 text-muted-foreground/60" />
+                      <p className="text-xs text-muted-foreground">Clique para carregar foto</p>
+                    </div>
+                  )}
+                  {!(coverPreview ?? objectPathToUrl(visualCover)) && (
+                    <Button variant="outline" size="sm" className="w-full gap-2" onClick={() => coverFileRef.current?.click()} disabled={isUploading}>
+                      <Upload className="w-3.5 h-3.5" />
+                      {isUploading ? "Enviando..." : "Escolher Foto"}
+                    </Button>
+                  )}
+                </div>
+
+                <Button className="w-full gap-2" onClick={saveVisual} disabled={visualMutation.isPending || isUploading}>
+                  <Check className="w-4 h-4" />
+                  {visualMutation.isPending ? "Salvando..." : "Salvar Aparência"}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </TabsContent>
       </Tabs>
     </AdminLayout>

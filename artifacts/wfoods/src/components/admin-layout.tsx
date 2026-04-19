@@ -13,7 +13,8 @@ import {
   LogOut,
   Printer,
   ChevronRight,
-  Bike
+  Bike,
+  Palette
 } from "lucide-react";
 import { ThemeProvider, useTheme } from "@/lib/theme";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -34,6 +35,7 @@ function AdminLayoutInner({ children }: { children: ReactNode }) {
     { href: "/admin/caixa", icon: Wallet, label: "Caixa" },
     { href: "/admin/relatorios", icon: BarChart3, label: "Relatórios" },
     { href: "/admin/impressoras", icon: Printer, label: "Impressoras" },
+    { href: "/admin/identidade", icon: Palette, label: "Identidade Visual" },
   ];
 
   useEffect(() => {

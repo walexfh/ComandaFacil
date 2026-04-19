@@ -1,5 +1,13 @@
 # WFoods ComandaFácil
 
+## Latest features (April 2026)
+- **Object Storage**: GCS-backed bucket for image uploads (category covers, tenant logos)
+- **Digital menu redesign**: Expandable/collapsible categories with custom colors + cover images; background watermark (logo or restaurant name)
+- **Admin Identidade Visual**: `/admin/identidade` — upload logo and set watermark text for the digital menu
+- **Category visual editor**: Color picker (15 presets) and cover image upload per category (Cardápio → Categorias → 🎨)
+- **5 pre-configured printers**: Auto-seeded per tenant, all renameable (fixed token bug — always reads from localStorage)
+- **Historical reports**: Daily snapshots, expandable cards with 12-month history
+
 ## Overview
 
 SaaS system for bars and restaurants — multi-tenant, real-time, with waiter app, admin panel, digital menu and automatic printing support.

@@ -17,6 +17,8 @@ export const tenantsTable = pgTable("tenants", {
   trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
   lastPaymentAt: timestamp("last_payment_at", { withTimezone: true }),
   blockReason: text("block_reason"),
+  logoUrl: text("logo_url"),
+  menuWatermark: text("menu_watermark"),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),

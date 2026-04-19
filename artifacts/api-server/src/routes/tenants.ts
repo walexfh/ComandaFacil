@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { db, tenantsTable, usersTable, allowedEmailsTable, registrationRequestsTable, tablesTable } from "@workspace/db";
 import { hashPassword } from "../lib/auth";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
@@ -154,6 +155,28 @@ router.patch("/tenants/:tenantId", requireAuth, async (req: AuthenticatedRequest
   }
 
   res.json(tenant);
+});
+
+router.get("/branding", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
+  const [tenant] = await db.select().from(tenantsTable).where(eq(tenantsTable.id, req.tenantId!));
+  if (!tenant) { res.status(404).json({ error: "Not found" }); return; }
+  res.json({ logoUrl: tenant.logoUrl ?? null, menuWatermark: tenant.menuWatermark ?? tenant.name });
+});
+
+router.put("/branding", requireAuth, async (req: AuthenticatedRequest, res): Promise<void> => {
+  const body = z.object({
+    logoUrl: z.string().nullable().optional(),
+    menuWatermark: z.string().optional(),
+  }).safeParse(req.body);
+
+  if (!body.success) { res.status(400).json({ error: body.error.message }); return; }
+
+  const updateData: Record<string, unknown> = { updatedAt: new Date() };
+  if (body.data.logoUrl !== undefined) updateData.logoUrl = body.data.logoUrl;
+  if (body.data.menuWatermark !== undefined) updateData.menuWatermark = body.data.menuWatermark;
+
+  const [tenant] = await db.update(tenantsTable).set(updateData).where(eq(tenantsTable.id, req.tenantId!)).returning();
+  res.json({ logoUrl: tenant.logoUrl ?? null, menuWatermark: tenant.menuWatermark ?? tenant.name });
 });
 
 export default router;
