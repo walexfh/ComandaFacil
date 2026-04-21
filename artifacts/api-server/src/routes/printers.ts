@@ -4,6 +4,9 @@ import { db, printerConfigsTable } from "@workspace/db";
 import { requireAuth, type AuthenticatedRequest } from "../middlewares/auth";
 import { sendToPrinter } from "../lib/tcp-printer";
 import { buildOrderTicket } from "../lib/escpos";
+import archiver from "archiver";
+import path from "path";
+import fs from "fs";
 
 const router: IRouter = Router();
 
@@ -112,6 +115,38 @@ router.post("/printers/:id/test", requireAuth, async (req: AuthenticatedRequest,
     const msg = err instanceof Error ? err.message : String(err);
     res.status(502).json({ error: `Falha ao conectar: ${msg}` });
   }
+});
+
+router.get("/printers/bridge/download", requireAuth, async (_req, res): Promise<void> => {
+  // Locate the printer-bridge folder relative to workspace root
+  const candidates = [
+    path.resolve(process.cwd(), "../../tools/printer-bridge"),
+    path.resolve(process.cwd(), "../../../tools/printer-bridge"),
+    path.resolve(process.cwd(), "tools/printer-bridge"),
+    "/home/runner/workspace/tools/printer-bridge",
+  ];
+
+  const bridgeDir = candidates.find(p => fs.existsSync(p));
+
+  if (!bridgeDir) {
+    res.status(404).json({ error: "Bridge files not found on server" });
+    return;
+  }
+
+  res.setHeader("Content-Type", "application/zip");
+  res.setHeader("Content-Disposition", 'attachment; filename="wfoods-printer-bridge.zip"');
+
+  const archive = archiver("zip", { zlib: { level: 9 } });
+  archive.on("error", (err) => { res.status(500).json({ error: err.message }); });
+  archive.pipe(res);
+
+  // Add all files from bridge dir, excluding node_modules and logs
+  archive.glob("**/*", {
+    cwd: bridgeDir,
+    ignore: ["node_modules/**", "logs/**", "config.json"],
+  });
+
+  await archive.finalize();
 });
 
 export default router;

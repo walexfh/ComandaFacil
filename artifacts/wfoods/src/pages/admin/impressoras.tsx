@@ -204,10 +204,10 @@ export default function AdminImpressoras() {
         <CardContent className="p-5 pt-0 space-y-4 text-sm">
           <div className="grid md:grid-cols-4 gap-3">
             {[
-              { n: "1", title: "Instale o Node.js", desc: "Baixe e instale o Node.js (versão 18+) em nodejs.org" },
-              { n: "2", title: "Baixe o Bridge", desc: "Clique em 'Baixar Bridge' e salve a pasta tools/printer-bridge do projeto" },
-              { n: "3", title: "Configure", desc: "Clique em 'Baixar config.json', preencha seu email e senha de admin, salve na pasta do bridge" },
-              { n: "4", title: "Execute", desc: "No terminal, na pasta do bridge: npm install && node bridge.js" },
+              { n: "1", title: "Instale o Node.js", desc: "Baixe e instale o Node.js (versão 18+) no computador do restaurante — botão abaixo" },
+              { n: "2", title: "Baixe o Bridge", desc: "Clique em 'Baixar Bridge (.zip)' e extraia a pasta em qualquer local do computador" },
+              { n: "3", title: "Configure", desc: "Baixe o config.json, preencha email e senha de admin, e coloque dentro da pasta extraída" },
+              { n: "4", title: "Execute o instalador", desc: "Clique duas vezes em instalar-windows.bat — o bridge inicia e é adicionado ao startup do Windows" },
             ].map(s => (
               <div key={s.n} className="flex gap-3">
                 <div className="w-7 h-7 rounded-full bg-primary/20 text-primary font-bold text-sm flex items-center justify-center flex-shrink-0">
@@ -228,6 +228,35 @@ export default function AdminImpressoras() {
           </div>
 
           <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              className="gap-2"
+              onClick={() => {
+                const base = import.meta.env.BASE_URL?.replace(/\/$/, "") ?? "";
+                const token = localStorage.getItem("wfoods_token");
+                const url = `${base}/api/printers/bridge/download`;
+                const a = document.createElement("a");
+                a.href = url;
+                a.setAttribute("download", "wfoods-printer-bridge.zip");
+                document.body.appendChild(a);
+                const origFetch = window.fetch;
+                fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+                  .then(r => r.blob())
+                  .then(blob => {
+                    const blobUrl = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.href = blobUrl;
+                    link.download = "wfoods-printer-bridge.zip";
+                    link.click();
+                    URL.revokeObjectURL(blobUrl);
+                  });
+                void origFetch;
+                document.body.removeChild(a);
+              }}
+            >
+              <Download className="w-3.5 h-3.5" />
+              Baixar Bridge (.zip)
+            </Button>
             <Button variant="outline" size="sm" className="gap-2" onClick={downloadBridgeConfig}>
               <Download className="w-3.5 h-3.5" />
               Baixar config.json
@@ -236,10 +265,7 @@ export default function AdminImpressoras() {
               variant="secondary"
               size="sm"
               className="gap-2"
-              onClick={() => {
-                const url = "https://nodejs.org/en/download";
-                window.open(url, "_blank");
-              }}
+              onClick={() => window.open("https://nodejs.org/en/download", "_blank")}
             >
               <Info className="w-3.5 h-3.5" />
               Baixar Node.js
@@ -247,8 +273,8 @@ export default function AdminImpressoras() {
           </div>
 
           <p className="text-xs text-muted-foreground">
-            💡 Após iniciar, o bridge ficará rodando em segundo plano e imprimirá automaticamente cada pedido nas impressoras configuradas abaixo.
-            Configure os IPs antes de iniciar o bridge.
+            💡 <strong className="text-foreground">Windows:</strong> Extraia o ZIP, coloque o config.json dentro da pasta e execute <code className="bg-muted px-1 rounded">instalar-windows.bat</code> como administrador.
+            O bridge iniciará em segundo plano e estará configurado para ligar com o Windows automaticamente.
           </p>
         </CardContent>
       </Card>
